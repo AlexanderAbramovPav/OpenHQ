@@ -1,0 +1,188 @@
+# OpenHQ policy: what HQ may do on its own, per repo. Read by hq.py on every call; edit it any time.
+# Repo names are Orca's (as `orca worktree ps` shows them). Run /openhq-setup to change it by questions.
+#
+# autonomy:
+#   full    - answer questions, approve one-time local permissions, prompt/interrupt idle or stuck agents,
+#             start one agent per cycle on its own
+#   approve - answer questions and approve one-time local permissions only; prompts, interrupts and
+#             starts there need you (hq.py refuses with escalate: true until you say go)
+#   brief   - report only; every send and start needs you
+# escalate: extra regexes; a permission dialog whose call matches is your decision, as for merges,
+#           deploys and deletes (these add to the built-in list, they never remove from it)
+#
+# Destructive and outbound calls (rm -r, force push, gh pr create/merge, deploy, ...) always escalate,
+# whatever the level.
+
+[owner]
+language = "en"          # English: the "Waiting for you" block, recall and the card comment
+retro_day = "fri"        # mon..sun: the weekly retro reminder
+retro_time = "16:00"     # local time; a slot missed while the Mac was off still fires within 96 h
+# docs_dir = "~/Documents/HQ"   # where HQ puts long documents for you (and access-asks.md); never a temp folder
+
+[default]
+autonomy = "approve"
+# escalate = ["deploy", "prod"]
+# continue = ["ci_failed"]   # item kinds HQ may act on as if autonomy were full
+# merge_own = false          # true: the repo's own agent merges and ships its green PRs
+# agent_bypass = false       # true: agents HQ starts in a NEW checkout get --dangerously-skip-permissions
+#                            # (deny files still apply). Off by default; turn on per repo only if you trust it.
+# create_timeout_s = 60      # how long `orca worktree create` may take before HQ gives up
+# stale_after_h = 48         # a project lead's status card older than this is stale
+
+# One table per repo (the setup wizard writes these; `references/projects.md` explains each key):
+# For hard separation use one private OS home per domain. See docs/domains.md.
+# The setup wizard reads the domain pin and sets [isolation] domain and the HQ repo domain.
+# [repo.web-app]
+# domain = "work"
+# autonomy = "full"
+# escalate = ["terraform apply", "kubectl"]
+# continue = ["ci_failed", "conflicts"]
+# merge_own = false
+# deploy_branch = "main"
+# pr_bases = ["main"]
+# cleanup_keep = ["web-app-staging"]   # workspace or branch names auto-cleanup never removes
+# brief = "Run `make test` before you report done."   # appended to every brief HQ writes for this repo
+# truth = "you/web-app"                # GitHub repo a project lead's `shipped` claims are checked against
+# qa = "browser"                       # a UI repo: ship agents check every UI change in the host's browser and
+#                                      # attach fresh screenshots before they report done
+
+# [repo.web-app.process]
+# merger = "project lead"
+# chain = "draft -> review -> QA -> lead merges"
+# contacts = "code owners for review, test team for QA"
+# merge_gates = "green checks on the reviewed head, no unresolved threads"
+# authority = "local commits only until approved"
+
+# Two-way doors: what HQ does and then reports, and what it never does without your go.
+# `hq.py recall` prints both lists at the start of every HQ session.
+[act_and_report]
+act = [
+  "small paid checks up to ~$1 per run (report the cost)",
+  "auto-cleanup of idle terminals and finished workspaces",
+  "a one-line `gh pr edit` fix you or the policy already chose (reviewer, assignee, label)",
+]
+never = [
+  "merging PRs in repos without merge_own",
+  "prod database migrations or data rewrites",
+  "infra cutovers (servers, runners, secrets)",
+  "customer-facing releases, or messages to clients, partners or colleagues",
+  "spend above ~$1 per run, recurring spend, top-ups",
+]
+
+# Optional parts. GitHub (PR inbox, daily sweep, idle-PR pings) is off until you set true; it needs `gh auth login`.
+[adapters]
+github = false
+
+[github]
+# qa_team = "your-org/qa"   # who an approved PR goes to for QA (pr_next_step); leave out if you have no QA team
+# review_skill = "code-review"   # the skill a `hq.py start --shape review` agent runs on a colleague's PR
+# post_reviews = false      # true: that agent posts the review from your account; false: it drafts it for you
+
+# The advisor model rule for agent briefs (set by the wizard when ~/.claude/settings.json has advisorModel).
+[advisor]
+enabled = false
+# never_as_worker = true   # (default) `hq.py start --model <the advisor model>` needs --owner-quote: the advisor
+#                          # advises; a whole session on it costs the advisor's price for every token. It also
+#                          # turns on: the start gate when the login's default `model` is the advisor model and the
+#                          # start types no --model, the `model_mismatch` flag for the advisor's family, and the
+#                          # monitor's `advisor_setting` check
+
+# The model every Claude agent HQ starts runs on. `/model X` in any session rewrites the login's default for every
+# later agent started without --model; with `agent` set, `hq.py start` types --model on every Claude launch and
+# `hq.py send` types no `/model` but this one. No built-in values: unset, start types no --model, as before.
+[models]
+# agent = "opus"           # an alias or a model id; an explicit `start --model` still wins
+# advisor = "<model id>"   # the advisorModel id your settings.json must carry (monitor check `advisor_setting`)
+
+# Optional tools (docs/integrations.md). The setup wizard writes these: true only when the tool was
+# found and you said yes (its rule is then imported from ~/.claude/CLAUDE.md). For deja and Hindsight, false also
+# switches the tool off for HQ itself; without a key HQ uses them when their command is on PATH.
+[integrations]
+# deja = true          # `deja` (past sessions): the recall block and the "check history" line in agent briefs
+# hindsight = true     # `hs` (Hindsight, a derived index): the "check history" line in agent briefs
+# firecrawl = true     # `firecrawl`: the web search and scraping rule
+# context_mode = true  # the context-mode plugin: the rule for large tool output
+# browser_qa = true    # the browser QA rule (Orca's browser, cmux, or the chrome-devtools CLI)
+
+# Schedules the watcher runs (references/watching.md). Turn one off or move it:
+# [schedules.morning-brief]
+# enabled = false
+# [schedules.cleanup]
+# cron = "30 17 * * 1-5"
+# [schedules.github-sweep]
+# model = "sonnet"     # headless schedules only: the model of the background run
+
+# peer_silent: an ask HQ waits on (`hq.py wait add`) quiet this long becomes a P2 item
+[peers]
+silent_min = 45
+
+# People: GitHub login -> one person in the HQ graph (`hq.py graph who <alias|login>`). Work roles only.
+# [people.sam]
+# name = "Sam"
+# github = "sam-dev"
+
+# Hourly auto-cleanup of idle terminals and finished workspaces (references/cleanup.md).
+# The installer leaves it off; the setup wizard asks.
+[auto_cleanup]
+enabled = false
+# shell_idle_h = 3
+# agent_idle_h = 2
+# workspace_idle_h = 6
+# stray_idle_d = 7        # an unregistered git worktree quiet this many days can be proposed (stray_clean)
+# idle_long_auto_d = 7    # also remove idle_long workspaces (no merged PR) idle this many days when nothing of
+#                         # them can be lost (references/cleanup.md); unset = only on your --include-idle
+
+# Free disk, load and memory: the gate on `hq.py start` and the `disk_low` item (references/routing.md).
+# A full disk stops every agent session at once. enabled = false turns both off.
+[resources]
+# min_free_gb = 15        # below this: P1 `disk_low`, and `hq.py start` refuses every agent
+# warn_free_gb = 40       # below this: P2 `disk_low`
+# max_load_per_core = 4   # 1-min load above this x cores: start refuses (--force-resources overrides)
+
+# A smaller start context per repo (references/projects.md): MCP servers, plugins and claude.ai connectors kept per
+# repo, auto-memory off in the HQ home's repo, a smaller skill listing. All off until set; only new starts change.
+# [mcp]
+# enabled = true               # keep only the servers listed here (user-scope ones and the plugins below)
+# default = []                 # every agent keeps these
+# plugins = { playwright = "playwright@claude-plugins-official" }   # plugins HQ may switch off: name -> plugin id
+# known_connectors = []        # claude.ai connectors never connected yet: denied by name too when some are kept
+# [mcp.repo]
+# web-app = ["playwright"]     # extras one repo keeps
+# [mcp.connectors]             # claude.ai connectors; no table = all load
+# default = []                 # none kept: all off
+# web-app = ["Sentry"]
+# [task_memory]
+# repos = ["my-hq"]            # the HQ home's repo: its agents skip HQ's memory index, the brief points to the rules
+# rules = []                   # memory files whose index line every such task gets whole
+# [skill_listing]
+# repos = ["*"]
+# budget_chars = 15000
+# max_desc_chars = 250
+# name_only = []
+
+# Task liveness (references/routing.md, `task_stalled`): an ended turn whose only activity is a background shell that
+# printed nothing this long is stalled (`bg_silent`).
+# [liveness]
+# bg_silent_min = 45      # whole minutes, at least 10
+
+# Self-checks (references/monitoring.md). Each daily check is silent until its key or the GitHub adapter is set.
+[monitor]
+# off = ["memory_verify"]
+# owner_prefixes = ["openhq.", "dev.", "homebrew.mxcl."]   # your LaunchAgents: not loaded, crashed, warnings
+# github_org = "your-org"        # GitHub Actions spend and Advanced Security checks for this org
+# actions_cap_usd = 10           # the Actions budget when the org's budgets name none
+# hosts = ["app.example.com"]    # TLS certificates that must not expire
+# domains = ["example.com"]      # domain registrations that must not expire
+# usage_file = "~/.claude/usage.json"   # a JSON your status line writes with the weekly limit % (a fact, not a gate)
+
+[queue]
+# routes_file = "~/openhq/routes.toml"  # copy templates/queue.example.toml and supply local usage readings
+age_days = 14
+grace_days = 7
+
+[rules]
+measure_days = 7
+
+[schedules.knowledge-refresh]
+enabled = true
+cron = "15 9 * * 1"

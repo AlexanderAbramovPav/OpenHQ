@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Optional HQ watchdog tick every 5 min (OpenHQ, skills/openhq/references/watching.md, Watchdog). OFF until
+     you install it yourself. It runs `hq.py watchdog`: it kills a wedged, stale or stray watcher and types one wake
+     into HQ's terminal. The crontab line in watching.md does the same; use one of the two, not both.
+       command -v orca      # must print a path: the job needs the Orca CLI's folder on its PATH
+       sed "s|__HOME__|$HOME|g; s|__PYTHON__|$(cat ~/.config/openhq/python)|g; s|__ORCA_DIR__|$(dirname "$(command -v orca)")|g" \
+         ~/.claude/openhq/watchdog/openhq.watchdog.plist \
+         > ~/Library/LaunchAgents/openhq.watchdog.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/openhq.watchdog.plist
+     Run its dry-run check once by hand first (the command is in watching.md, Watchdog).
+     Turn it off again:
+       launchctl bootout gui/$(id -u)/openhq.watchdog
+       rm ~/Library/LaunchAgents/openhq.watchdog.plist
+     Exit 1 means it found a problem (see the log); launchd runs it again 5 min later either way. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>openhq.watchdog</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON__</string>
+    <string>__HOME__/.claude/skills/openhq/scripts/hq.py</string>
+    <string>watchdog</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>__ORCA_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:__HOME__/.local/bin</string></dict>
+  <key>ProcessType</key><string>Background</string>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/.local/state/openhq/watchdog.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.local/state/openhq/watchdog.log</string>
+</dict>
+</plist>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Optional nightly HQ backup (OpenHQ, docs/backup.md). OFF until you install it yourself:
+       echo "/Volumes/Backup/openhq" > ~/.config/openhq/backup-dest     # your destination
+       sed "s|__HOME__|$HOME|g" ~/.claude/openhq/backup/openhq.backup.plist \
+         > ~/Library/LaunchAgents/openhq.backup.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/openhq.backup.plist
+     Turn it off again:
+       launchctl bootout gui/$(id -u)/openhq.backup
+       rm ~/Library/LaunchAgents/openhq.backup.plist
+     If Orca runs Claude Code with its own profile (CLAUDE_CONFIG_DIR), add that path to EnvironmentVariables below, or the
+     job backs up ~/.claude's memory folders only.
+     A slot missed while the Mac slept runs at the next wake; exit 75 (the disk is not mounted) waits for the next one. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>openhq.backup</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/sh</string><string>__HOME__/.claude/openhq/backup/hq-backup.sh</string></array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>40</integer></dict>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>__HOME__/.local/state/openhq/backup.launchd.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.local/state/openhq/backup.launchd.log</string>
+</dict>
+</plist>

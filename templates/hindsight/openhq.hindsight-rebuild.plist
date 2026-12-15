@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Optional nightly Hindsight rebuild (OpenHQ). OFF until you install it yourself:
+       mkdir -p ~/.local/state/openhq/hindsight
+       sed "s|__HOME__|$HOME|g; s|__PYTHON__|$(cat ~/.config/openhq/python)|g" \
+         ~/.claude/openhq/hindsight/openhq.hindsight-rebuild.plist \
+         > ~/Library/LaunchAgents/openhq.hindsight-rebuild.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/openhq.hindsight-rebuild.plist
+     Turn it off again:
+       launchctl bootout gui/$(id -u)/openhq.hindsight-rebuild
+       rm ~/Library/LaunchAgents/openhq.hindsight-rebuild.plist
+     A slot missed while the Mac slept runs at the next wake. Exit 75 (server down) just waits for the next slot. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>openhq.hindsight-rebuild</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON__</string>
+    <string>__HOME__/.claude/openhq/hindsight/rebuild.py</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>30</integer></dict>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:__HOME__/.local/bin</string></dict>
+  <key>Nice</key><integer>10</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>__HOME__/.local/state/openhq/hindsight/rebuild.launchd.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.local/state/openhq/hindsight/rebuild.launchd.log</string>
+</dict>
+</plist>

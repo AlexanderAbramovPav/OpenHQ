@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""hs: ask the local Hindsight index (a derived index over your memory; never a source of truth).
+
+  hs find "<question>"   recall: ranked facts, each with the document it came from; no LLM call (the default)
+  hs ask  "<question>"   reflect: a written answer with sources; several LLM calls; only for why / what changed
+  hs "<question>"        same as hs find
+  hs status              is the API up, which bank, how old the index is
+  hs start | hs stop     run the `start` / `stop` command from hindsight.toml
+
+Options: -n <results> (find, default 10), --json (the raw response), --bank <name> (this call only).
+Config: ~/.config/openhq/hindsight.toml (api, bank, start, stop); HS_API / HS_BANK override it.
+Every answer prints the index age; past 48 h it warns. Exit 3: the API does not answer; 2: usage.
+Installed by the OpenHQ (docs/integrations.md). Link it onto PATH: ln -s ~/.claude/openhq/hindsight/hs ~/.local/bin/hs
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(os.path.realpath(__file__)).parent))
+import hindsight_common as hc  # noqa: E402
+
+
+def die(msg: str, code: int = 2):
+    print(f"hs: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def short(doc_id) -> str:
+    return hc.tilde(doc_id or "")
+
+
+def day(x: dict) -> str:
+    return str(x.get("occurred_start") or x.get("mentioned_at") or "")[:10]
+
+
+def source_docs(cfg, memory_id: str, cache: dict, depth: int = 0) -> list[str]:
+    """The documents behind one memory: its own, or for an observation those of the facts it was built from."""
+    if memory_id not in cache:
+        cache[memory_id] = []
+        m = hc.call(cfg, "GET", hc.bank_path(cfg, f"/memories/{memory_id}"))
+        if m.get("document_id"):
+            cache[memory_id] = [m["document_id"]]
+        elif depth < 2:
+            docs = []
+            for sid in m.get("source_memory_ids") or []:
+                docs += source_docs(cfg, sid, cache, depth + 1)
+            cache[memory_id] = list(dict.fromkeys(docs))
+    return cache[memory_id]
+
+
+def find(cfg, q: str, n: int, raw: bool):
+    r = hc.call(cfg, "POST", hc.bank_path(cfg, "/memories/recall"),
+                {"query": q, "budget": "mid", "max_tokens": 4096, "include": {"source_facts": {"max_tokens": -1}}})
+    if raw:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        return
+    sf = r.get("source_facts") or {}
+    res = r.get("results") or []
+    print(f"bank {cfg['bank']} · {len(res)} facts · recall, 0 LLM calls · {hc.index_age()}\n")
+    for i, x in enumerate(res[:n], 1):
+        docs = [x["document_id"]] if x.get("document_id") else list(dict.fromkeys(
+            sf[s]["document_id"] for s in x.get("source_fact_ids") or [] if s in sf and sf[s].get("document_id")))
+        print(f"{i}. [{x.get('type')}, {day(x)}] {x.get('text')}")
+        print(f"   {'sources' if x.get('type') == 'observation' else 'doc'}: {', '.join(map(short, docs)) or '(none)'}")
+    print("\nOpen the cited source before you act on a fact: the source wins when they disagree.")
+
+
+def ask(cfg, q: str, raw: bool):
+    r = hc.call(cfg, "POST", hc.bank_path(cfg, "/reflect"), {"query": q, "budget": "mid", "include": {"facts": {}}})
+    if raw:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        return
+    print(f"bank {cfg['bank']} · reflect · {hc.index_age()}\n")
+    print((r.get("text") or "").strip())
+    cache, based = {}, []
+    uuid = r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+    cited = [f"{u[:8]}… → {', '.join(map(short, source_docs(cfg, u, cache))) or '(none)'}"
+             for u in dict.fromkeys(re.findall(uuid, r.get("text") or ""))]
+    for m in (r.get("based_on") or {}).get("memories") or []:
+        for d in [m["document_id"]] if m.get("document_id") else source_docs(cfg, m["id"], cache):
+            if d not in based:
+                based.append(d)
+    if cited:
+        print("\nmemory ids in the answer:\n  " + "\n  ".join(cited))
+    print(f"\nbased on {len(based)} documents:\n  " + "\n  ".join(map(short, based[:20])) + ("\n  …" if len(based) > 20 else ""))
+    u = r.get("usage") or {}
+    if u:
+        print(f"\nusage: {u.get('input_tokens')} in / {u.get('output_tokens')} out tokens")
+
+
+def status(cfg) -> int:
+    ok = hc.up(cfg)
+    print(f"api {cfg['api']} · {'up' if ok else 'down'} · bank {cfg['bank']} · {hc.index_age()}")
+    if not ok:
+        print("start it: " + (f"hs start (runs `{cfg['start']}`)" if cfg.get("start") else
+                              "set `start` in ~/.config/openhq/hindsight.toml, or start the server yourself"))
+    return 0 if ok else 3
+
+
+def main(argv: list[str]):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cfg = hc.load_config()
+    if argv[0] == "status":
+        sys.exit(status(cfg))
+    if argv[0] in ("start", "stop"):
+        cmd = cfg.get(argv[0])
+        if not cmd:
+            die(f"no `{argv[0]}` command in {hc.tilde(hc.config_file())}")
+        sys.exit(hc.run_cmd(cmd))
+    cmd = "find"
+    if argv[0] in ("find", "ask"):
+        cmd, argv = argv[0], argv[1:]
+    n, raw, words, it = 10, False, [], iter(argv)
+    for a in it:
+        if a == "--bank":
+            if hc.DOMAIN:
+                die("HQ domain gate: no bank override")
+            cfg["bank"] = next(it, None) or die("--bank needs a name")
+        elif a == "-n":
+            try:
+                n = int(next(it, ""))
+            except ValueError:
+                die("-n needs a number")
+        elif a == "--json":
+            raw = True
+        else:
+            words.append(a)
+    q = " ".join(words).strip() or die(f'usage: hs {cmd} "<question>"')
+    try:
+        find(cfg, q, n, raw) if cmd == "find" else ask(cfg, q, raw)
+    except hc.Down as e:
+        die(f"{e}. `hs status` says how to start it; meanwhile use deja and the memory files", 3)
+    except RuntimeError as e:
+        die(str(e), 1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

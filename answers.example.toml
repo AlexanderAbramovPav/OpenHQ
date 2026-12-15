@@ -1,0 +1,55 @@
+# OpenHQ setup answers: run `python3 ~/.claude/skills/openhq-setup/scripts/setup.py apply --answers this-file`
+# (add --dry-run first to see the changes). Every table is optional; leave out what you don't want to change.
+
+[owner]
+language = "en"        # English
+retro_day = "fri"      # mon..sun
+retro_time = "16:00"
+
+[defaults]
+autonomy = "approve"   # full | approve | brief, for repos without their own table
+
+# One table per repo HQ manages (`orca repo list` shows the names). Uncomment and edit:
+# [[projects]]
+# name = "web-app"       # Orca's repo name; quoted in policy.toml when it has a dot
+# path = "~/Dev/web-app"
+# domain = "work"         # only with a domain pin, see docs/domains.md
+# autonomy = "full"
+# merge_own = false      # true: that repo's own agent merges and ships its green PRs
+#
+# [[projects]]
+# path = "~/Dev/api"     # name defaults to the folder name
+
+[github]
+enabled = false        # true: PR inbox, daily sweep, idle-PR pings; needs `gh auth login`. Values are true/false, no quotes
+# qa_team = "your-org/qa"
+# post_reviews = false
+
+[advisor]
+enable = false         # true: sets advisorModel in ~/.claude/settings.json and imports the advisor rule
+model = "opus"
+
+[integrations]
+# Optional history tools; leave a key out to keep HQ's default (use the tool when it is on PATH).
+# true: record it in policy.toml and import its rule into ~/.claude/CLAUDE.md (only when the command is found);
+# false: switch it off for HQ and take out the rule the kit added. See docs/integrations.md.
+# deja = true            # `deja`: past agent sessions, verbatim
+# hindsight = true       # `hs`: Hindsight, a derived index over memory, decisions and session recaps
+# firecrawl = true       # `firecrawl`: paid fallback for web pages when built-in tools fail
+# context_mode = true    # the context-mode plugin: keep large tool output out of the context
+# browser_qa = true      # check UI changes in the host's browser (Orca, cmux, or the chrome-devtools CLI)
+
+[automations]
+auto_cleanup = false   # hourly removal of idle terminals and finished workspaces
+off = []               # e.g. ["pulse", "idle-prs"]
+
+[claude]
+# keep_transcripts_days = 36500   # ~/.claude/settings.json cleanupPeriodDays: 365 or more (default 30; never 0)
+
+[hooks]
+# git_guard = true       # global PreToolUse(Bash): no commit/push with conflict markers or skipped pre-commit hooks
+# task_recall = true     # global SessionStart/PreCompact: task agents keep their brief and HQ's relays across a compaction
+
+[orca]
+register_home = false      # true: `orca repo add` the HQ home (the wizard asks first)
+register_projects = false  # true: `orca repo add` each project path above

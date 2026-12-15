@@ -1,0 +1,147 @@
+{
+  "idleCompaction": false,
+  "permissions": {
+    "allow": [
+      "Bash(python3 ~/.claude/skills/openhq/scripts/hq.py:*)",
+      "Bash(orca status:*)",
+      "Bash(orca worktree ps:*)",
+      "Bash(orca worktree list:*)",
+      "Bash(orca worktree show:*)",
+      "Bash(orca worktree set:*)",
+      "Bash(orca terminal list:*)",
+      "Bash(orca terminal read:*)",
+      "Bash(orca terminal show:*)",
+      "Bash(orca terminal wait:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(git -C * status:*)",
+      "Bash(git -C * log:*)",
+      "Bash(git -C * diff:*)",
+      "Bash(git -C * show:*)",
+      "Bash(git -C * branch:*)",
+      "Bash(git -C * rev-parse:*)",
+      "Bash(git -C * worktree list:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" recall",
+            "timeout": 20,
+            "statusMessage": "OpenHQ recall…"
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-rules-start --compact-full 2>/dev/null || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "manual|auto",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-precompact 2>/dev/null || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-postcompact 2>/dev/null || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-prompt 2>/dev/null || true",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-stop",
+            "asyncRewake": true,
+            "timeout": 28800
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-result-gate 2>/dev/null || true",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/hq-memory-guard.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/hq-domain.sh\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq_pipe_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/hq-send-guard.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

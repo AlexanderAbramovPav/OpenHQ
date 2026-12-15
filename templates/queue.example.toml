@@ -1,0 +1,60 @@
+# Synthetic values. One domain per invocation. Percentages are points of the total allowance.
+cap = 90
+cap_5h = 90
+cap_week = 90
+wait_minutes = 30
+default_login = { repo-a = "primary" }
+batch_size = 5
+
+[pool.primary]
+used_5h = 88
+used_week = 40
+[pool.secondary]
+used_5h = 20
+used_week = 65
+
+# Preference order within a route. Calibrate per executor and kind of work.
+[[route.strong]]
+pool = "primary"
+executor = "lead"
+per_hour_5h = 6
+per_hour_week = 1
+
+[[route.strong]]
+pool = "secondary"
+executor = "codex"
+per_hour_5h = 4
+per_hour_week = 0.6
+
+[[items]]
+id = "A"
+repo = "repo-a"
+lane = "later"
+route = "strong"
+priority = "P2"
+hours = 0.25
+critical = false
+batchable = true
+
+[[items]]
+id = "B"
+repo = "repo-a"
+lane = "later"
+route = "strong"
+priority = "P2"
+hours = 0.5
+critical = false
+batchable = true
+
+# Put additional strong logins before cheap fallback candidates.
+[[route.cheap]]
+pool = "secondary"
+executor = "codex"
+per_hour_5h = 4
+per_hour_week = 0.6
+
+[[route.cheap]]
+pool = "primary"
+executor = "lead"
+per_hour_5h = 6
+per_hour_week = 1

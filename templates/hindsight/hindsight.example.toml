@@ -1,0 +1,17 @@
+# The kit's Hindsight helpers (`hs`, rebuild.py) read ~/.config/openhq/hindsight.toml. Copy this file there and
+# edit it. Every key is optional. HS_API, HS_BANK and HS_CONFIG override it for one run.
+
+api = "http://127.0.0.1:8888"   # the Hindsight API (upstream's default port)
+bank = "openhq"                # in a pinned install use its exact domain name on a dedicated service
+
+# Memory files to index besides the HQ home's own memory dir (always in). One folder per Claude Code project:
+# ~/.claude/projects/<project path with every / and . as ->/memory
+memory_dirs = []
+
+deja = true                     # add `deja recap` summaries of past sessions (skipped when deja is not on PATH)
+deja_projects = []              # only recaps whose project contains one of these strings; empty = every project
+
+# How `hs start` / `hs stop` and the rebuild bring the server up and down. Run without a shell.
+# Leave both empty when the server is always on (Docker with --restart unless-stopped).
+start = ""                      # e.g. "docker start hindsight"
+stop = ""                       # e.g. "docker stop hindsight"

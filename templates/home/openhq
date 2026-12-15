@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+py=$(cat "${OPENHQ_CONFIG:-$HOME/.config/openhq}/python")
+exec "$py" "$HOME/.claude/skills/openhq/scripts/hq.py" "$@"

@@ -1,0 +1,10 @@
+{
+ "_comment": "Every agent `hq.py start` launches gets this file via --settings. Add tools your HQ agents must never use.",
+ "permissions": {
+  "deny": [
+   "Read(~/.gnupg/**)",
+   "Artifact",
+   "Workflow"
+  ]
+ }
+}
