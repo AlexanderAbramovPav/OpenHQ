@@ -15,12 +15,12 @@ See [Quick start](../README.md) and [Domains](domains.md) for a private installa
 | `~/.claude/hooks/hq-send-guard.sh` | PreToolUse hook: HQ never sends, posts, replies, comments or schedules through an MCP tool | replaced |
 | `~/.claude/hooks/git-guard.sh` | optional global PreToolUse(Bash) hook: no commit or push with conflict markers, no commit that skips the pre-commit hooks | replaced; inactive until the wizard registers it |
 | `~/.claude/openhq/backup/` | `hq-backup.sh` and a nightly plist (`docs/backup.md`) | replaced; inactive until you install the plist |
-| `~/openhq/` (the HQ home, a git repo) | `CLAUDE.md`, `.claude/settings.json` (the hooks), `policy.toml`, `runbooks.md` | **yours**: never overwritten; a changed template is written next to the file as `<file>.kit-new` |
+| `~/openhq/` (the HQ home, a git repo) | `CLAUDE.md`, `.claude/settings.json` (the hooks), `policy.toml`, `rules.own.toml` (your own rules), `runbooks.md` | **yours**: never overwritten; a changed template is written next to the file as `<file>.kit-new` |
 | `~/.config/openhq/` | the install manifest, the chosen Python, the home path, the wizard answers, retro domains | the kit's |
 | `~/.local/state/openhq/` | HQ's state: decisions, tasks, follow-ups, timeline, retros | created by HQ when it runs |
 
 The HQ hooks are registered only in the HQ home's `.claude/settings.json`:
-- SessionStart runs recall and restores all active rules after compaction. PreCompact requests carryover and PostCompact measures it.
+- SessionStart runs recall, prints the [rule packs](../skills/openhq/references/rules.md) in force and restores the active owner rules after compaction. Each output stays under the 10,000 characters that Claude Code passes on. PreCompact requests carryover and PostCompact measures it.
 - UserPromptSubmit records corrections;
 - Stop runs the watcher;
 - PreToolUse checks file paths in a pinned installation and runs the send guard on MCP tools and the pipe guard on Bash (HQ reads the whole result of every `hq.py` write command, no backtick or `$(…)` runs inside `hq.py` text, `start`, `auto-cleanup` and `batch` get a 600 s Bash timeout);

@@ -10002,7 +10002,7 @@ class PipeGuard(unittest.TestCase):
     # every hq.py subcommand that is not in WRITE, with why: it changes no state HQ must read back, or a hook runs it
     FREE = {"snapshot", "peek", "pulse", "asks", "dossier", "memory-lint", "runbook", "relay", "rule-changes", "recall",
             "rules", "watchdog", "hook-result-gate", "hook-stop", "hook-prompt", "hook-precompact", "hook-postcompact",
-            "hook-rules-start", "watch", "schedule-run", "monitor", "idle-prs", "stats", "suggest-rules", "log",
+            "hook-rules-start", "hook-pack-rules", "rule-on", "watch", "schedule-run", "monitor", "idle-prs", "stats", "suggest-rules", "log",
             "task-recall", "hook-task-precompact", "show"}
 
     def test_write_table_covers_every_subcommand(self):

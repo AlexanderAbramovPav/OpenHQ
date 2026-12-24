@@ -34,6 +34,11 @@
             "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" recall",
             "timeout": 20,
             "statusMessage": "OpenHQ recall…"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/skills/openhq/scripts/hq.py\" hook-pack-rules",
+            "timeout": 10
           }
         ]
       },

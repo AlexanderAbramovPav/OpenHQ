@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SKIP = {"__pycache__", ".ruff_cache", ".pytest_cache", ".mypy_cache", ".DS_Store", "tests"}  # tests and their fixtures stay in the kit checkout
 
 

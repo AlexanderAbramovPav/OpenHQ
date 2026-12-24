@@ -16,9 +16,19 @@ autonomy = "approve"   # full | approve | brief, for repos without their own tab
 # domain = "work"         # only with a domain pin, see docs/domains.md
 # autonomy = "full"
 # merge_own = false      # true: that repo's own agent merges and ships its green PRs
+# kind = "code"          # code | research | design | notes | personal: which rule packs its agents get
 #
 # [[projects]]
 # path = "~/Dev/api"     # name defaults to the folder name
+
+# [[projects]]
+# path = "~/Documents/journal"
+# kind = "notes"         # core and communication only: nobody asks for tests or a pull request there
+# rules_off = ["full-paths"]   # one rule off by its id; rules_on turns one on
+
+[rules]
+# packs_off = ["ops"]    # packs off for the whole HQ: core, communication, code, design, research, limits, ops
+# off = ["measured-estimates"]  # one rule off everywhere. Your own rules go into rules.own.toml in the HQ home
 
 [github]
 enabled = false        # true: PR inbox, daily sweep, idle-PR pings; needs `gh auth login`. Values are true/false, no quotes

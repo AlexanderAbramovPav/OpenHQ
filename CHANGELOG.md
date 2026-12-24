@@ -1,5 +1,37 @@
 # OpenHQ changelog
 
+## 0.6.0
+
+Rules
+- A base set of general rules in seven packs: core, communication, code, design, research, limits and ops. Each rule is one command with one reason.
+- Switch packs and single rules for the whole HQ or for one project. `kind = "notes"` or `"personal"` leaves out the rules about code, tests and pull requests. See [the switches](skills/openhq/references/rules.md).
+- Four safety rules (secrets, irreversible steps, money, sending in the owner's name) stay on and say so when a setting names them.
+- `rules.own.toml` in the HQ home holds your own rules. An update never changes it.
+- `hq.py rules --hq` and `hq.py rules --project <name>` show the rules in force and what decided each one.
+- The setup asks what kind of project each one is and proposes the packs from its files.
+- Gates follow the packs: without the code pack a task needs no `--deliver`, its brief asks for no tests or pull request, and the git guard refuses nothing there.
+
+Ported from daily use
+- Review by the size of the change: `review_path` in policy.toml says how a repository's agent reviews before it merges.
+- One question per decision: `decision open` points out several questions in one decision, or options without numbers.
+- Readable names: `start` warns when a new workspace is named with a number or a placeholder.
+- One simple shell command per call is a rule now, because Claude Code asks for permission when it cannot read a command.
+- Root cause first: after two fixes that fail the same check, the agent tests the assumption both rest on.
+- An agent's result line is stored whole. It was cut at 160 or 300 characters, often in the middle of the link to the evidence.
+
+Fixed
+- Session-start output stays under the 10,000 characters that Claude Code passes on. A busy HQ home could go over that limit, and then only a 2,000-character preview arrived. `hq.py recall --full` prints every row.
+
+### Upgrade from 0.5.0
+
+Run `./install.sh --update`. Every pack is on until you switch one off, so your projects keep their rules and gates. What changes:
+
+1. **The rule list moved.** `CLAUDE.md` in the HQ home no longer holds it; the rules come from the packs at each session start. If you never edited that file, the update replaces it. If you did, your file stays, the new one is next to it as `CLAUDE.md.kit-new`, and HQ reminds you that no switch reaches the old list. Take the new file or delete the `## Operating rules` section.
+2. **A new hook.** An edited `.claude/settings.json` in the HQ home also stays, with a `.kit-new` next to it. Add its `hook-pack-rules` entry. Until then `recall` prints the rules, in a shorter form when space is short.
+3. **Longer briefs.** The brief of each task now carries the rules of its project, about 4,000 characters for a code project. Switch packs off to shorten it.
+4. **Rules that the engine carries out** are no longer in the text: aging queue rows, measuring a new rule after seven days, task costs, batching small rows, work after a login reset and the weekly knowledge check. They work as before.
+5. To use the switches, set `kind` per project (`/openhq-setup` asks for it), or read `policy.toml.kit-new` for all keys.
+
 ## 0.5.0
 
 - Install OpenHQ with the setup and retrospective skills, project settings and an isolated sandbox.

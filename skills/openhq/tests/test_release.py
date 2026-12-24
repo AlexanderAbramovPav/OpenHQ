@@ -127,8 +127,11 @@ class Contracts(test_hq.TempState):
                 mock.patch.object(hq, "compact_scope", return_value="hq"):
             output = json.loads(self.run_cmd("hook-rules-start", "--compact-full"))["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "SessionStart")
-        self.assertEqual(output["additionalContext"].count("verify "), 55 * 20)
-        self.assertIn("compact-full (55)", output["additionalContext"])
+        text = output["additionalContext"]
+        self.assertLessEqual(len(text), 10_000)  # over it Claude Code keeps a 2,000-character preview
+        self.assertEqual([i for i in range(1, 56) if f"R{i} " not in text and f"R{i}]" not in text], [], text[:600])
+        self.assertIn("compact-full (55)", text)
+        self.assertIn("rules --active --full", text)
         self.assertEqual(hq.rules_in_summary("R11", [{"id": "R1", "text": "first"}])["lost"], ["R1"])
 
     def test_each_next_requires_a_valid_route_and_preserves_later_followups(self):

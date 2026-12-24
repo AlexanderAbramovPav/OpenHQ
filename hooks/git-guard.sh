@@ -27,6 +27,13 @@ elif n:
   exit 0
 }
 
+# The code pack of the project (policy.toml, `hq.py rules --project`): off = these refusals are off there too. Asked only
+# when something is about to be refused; without a readable answer the guard keeps guarding.
+rule_on() {
+  "$py" "$HOME/.claude/skills/openhq/scripts/hq.py" rule-on "$1" --cwd "${workdir:-$PWD}" >/dev/null 2>&1
+  [ $? -ne 1 ]
+}
+
 workdir=$(printf '%s' "$cmd" | sed -nE 's/^[[:space:]]*cd[[:space:]]+([^;&|[:space:]]+).*/\1/p; s/.*git[[:space:]]+-C[[:space:]]+([^;&|[:space:]]+).*/\1/p' | head -1)
 workdir=${workdir/#\~/$HOME}
 
@@ -52,6 +59,7 @@ printf '%s' "$cmd" | grep -qE '(^|[;&|[:space:]])git([[:space:]]+-C[[:space:]]+[
 if [ "$is_commit" = 1 ] && ! printf '%s' "$cmd" | grep -q 'ALLOW_NO_VERIFY=1'; then
   if printf '%s' "$cmd" | grep -qE '(LEFTHOOK|HUSKY)=(0|false)' \
     || printf '%s' "$cmd" | grep -qE 'git([[:space:]]+-C[[:space:]]+[^;&|[:space:]]+)?[[:space:]]+commit[^;&|]*[[:space:]](--no-verify|-n|-[a-zA-Z]*n[a-zA-Z]*)([[:space:]]|$)'; then
+    rule_on no-skipped-checks || emit ""
     emit "BLOCKED: this commit skips the pre-commit hooks (--no-verify / -n / LEFTHOOK=0 / HUSKY=0), so the repo's own checks never run. Commit normally and fix what they report. If you really mean to skip them, prefix ALLOW_NO_VERIFY=1. (~/.claude/hooks/git-guard.sh)"
   fi
 fi
@@ -68,6 +76,7 @@ while IFS= read -r f; do
   grep -qE '^(<{7}|>{7}|\|{7}) ' -- "$f" 2>/dev/null && hits="$hits
   $f"
 done <<< "$changed"
+[ -n "$hits" ] && ! rule_on code && emit ""
 [ -n "$hits" ] && emit "BLOCKED: leftover merge-conflict markers (<<<<<<< / >>>>>>>) in files about to be committed or pushed:$hits
 Resolve the conflict in each file, then retry. (~/.claude/hooks/git-guard.sh)"
 emit ""

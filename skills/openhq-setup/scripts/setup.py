@@ -5,7 +5,9 @@ usage: setup.py check                                   prerequisites and option
                                                         required one is missing)
        setup.py apply --answers answers.toml [--dry-run] write policy.toml, retro domains, advisor, integrations,
                                                         Orca repos
-       setup.py add-project --path DIR [--name N] [--autonomy approve] [--merge-own] [--no-register] [--dry-run]
+       setup.py add-project --path DIR [--name N] [--kind notes] [--autonomy approve] [--merge-own] [--no-register]
+                                                        [--dry-run]
+       setup.py propose --path DIR [--path DIR ...]     the kind each project looks like, and its rule packs (JSON)
        setup.py show                                    the current settings the wizard manages
 
 The answers file (every table optional; see answers.example.toml next to the kit's README):
@@ -13,6 +15,9 @@ The answers file (every table optional; see answers.example.toml next to the kit
     [owner]      language = "en", retro_day = "fri", retro_time = "16:00"
     [defaults]   autonomy = "approve"            # full | approve | brief, for repos without their own table
     [[projects]] name = "web", path = "~/Dev/web", autonomy = "full", merge_own = false
+                 kind = "code"                   # code | research | design | notes | personal: its rule packs
+                                                 # also packs, rules_off, rules_on (references/rules.md)
+    [rules]      packs_off = [], off = [], on = []   # the same switches for the whole HQ
     [github]     enabled = true, qa_team = "org/team", post_reviews = false
     [advisor]    enable = false, model = "opus"  # yes: ~/.claude/settings.json advisorModel + the advisor rule
     [integrations] deja, hindsight, firecrawl, context_mode, browser_qa = true | false
@@ -63,12 +68,22 @@ if sys.version_info < (3, 11):
 
 import tomllib  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "openhq" / "scripts"))  # the skill next to this one
+import hq_rules  # noqa: E402
+
 CONFIG = Path(os.environ.get("OPENHQ_CONFIG") or Path.home() / ".config" / "openhq")
 KIT_CLAUDE = Path.home() / ".claude"  # where install.sh puts the skills, hooks and advisor.md
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or KIT_CLAUDE).expanduser()  # the profile this Claude Code reads
 ORCA = os.environ.get("ORCA_CLI_COMMAND", "orca")
 BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 AUTONOMY = ("full", "approve", "brief")
+PROJECT_KEYS = ("merge_own", "deploy_branch", "brief", "agent_bypass", "domain", "kind", *hq_rules.PROJECT_LISTS)
+CODE_FILES = ("package.json", "pyproject.toml", "setup.py", "requirements.txt", "go.mod", "Cargo.toml", "Gemfile",
+              "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "Package.swift", "CMakeLists.txt",
+              "Makefile", "Dockerfile")
+CODE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".rb", ".php", ".java", ".kt", ".swift", ".c", ".cc",
+                 ".cpp", ".cs", ".sh", ".vue", ".svelte", ".dart", ".ex", ".scala"}
+NOTE_SUFFIXES = {".md", ".markdown", ".txt", ".org", ".rst", ".docx", ".pdf", ".canvas"}
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 SCHEDULES = ("morning-brief", "retro-reminder", "cleanup", "github-sweep", "idle-prs", "monitor", "weekly-drift", "pulse")
 # Oldest versions the kit was checked against: the project-lead brief needs Orca's `worker-start --spec-file`
@@ -311,6 +326,7 @@ def validate(ans: dict) -> list[str]:
         for k in ("merge_own", "agent_bypass"):
             if k in p and not isinstance(p[k], bool):
                 errs.append(f"projects[{i}].{k}: true or false, not {p[k]!r}")
+    errs += hq_rules.problems(rules_part(ans))
     for table, key in (("github", "enabled"), ("github", "post_reviews"), ("advisor", "enable"),
                        ("automations", "auto_cleanup"), ("orca", "register_home"), ("orca", "register_projects"),
                        *(("integrations", n) for n in INTEGRATIONS)):
@@ -332,6 +348,44 @@ def validate(ans: dict) -> list[str]:
     if bad:
         errs.append(f"automations.off: unknown {bad}; known: {', '.join(SCHEDULES)}")
     return errs
+
+
+def rules_part(ans: dict) -> dict:
+    """The rule switches of the answers, in policy.toml's shape."""
+    return {"rules": ans.get("rules") or {},
+            "repo": {project_name(p): {k: p[k] for k in ("kind", *hq_rules.PROJECT_LISTS) if k in p}
+                     for p in ans.get("projects") or [] if isinstance(p, dict) and (p.get("name") or p.get("path"))}}
+
+
+def propose_kind(path: Path) -> tuple[str, str]:
+    """(kind, why) from the project's files: a first guess for the owner to confirm, never applied on its own."""
+    names = [n for n in CODE_FILES if (path / n).is_file()]
+    if names:
+        return "code", f"it has {names[0]}"
+    code = notes = seen = 0
+    for root, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+        for f in files:
+            seen += 1
+            suffix = Path(f).suffix.lower()
+            code += suffix in CODE_SUFFIXES
+            notes += suffix in NOTE_SUFFIXES
+        if seen > 5000:
+            break
+    if notes > code:
+        return "notes", f"{notes} text files, {code} code files"
+    return "code", f"{code} code files, {notes} text files"
+
+
+def propose(paths: list[str]) -> list[dict]:
+    out = []
+    for p in paths:
+        path = Path(p).expanduser().resolve()
+        if not path.is_dir():
+            raise SystemExit(f"{tilde(path)} is not a folder")
+        kind, why = propose_kind(path)
+        out.append({"name": path.name, "path": str(path), "kind": kind, "why": why, "packs": hq_rules.kinds()[kind]})
+    return out
 
 
 def project_name(p: dict) -> str:
@@ -360,9 +414,12 @@ def policy_text(text: str, ans: dict, integ: dict | None = None) -> str:
     for p in ans.get("projects") or []:
         t = f"repo.{toml_key(project_name(p))}"
         text = set_key(text, t, "autonomy", p.get("autonomy", "approve"))
-        for k in ("merge_own", "deploy_branch", "brief", "agent_bypass", "domain"):
+        for k in PROJECT_KEYS:
             if k in p:
                 text = set_key(text, t, k, p[k])
+    for k in hq_rules.HQ_LISTS:
+        if k in (ans.get("rules") or {}):
+            text = set_key(text, "rules", k, ans["rules"][k])
     gh = ans.get("github") or {}
     text = set_key(text, "adapters", "github", gh.get("enabled") is True)  # explicit: off unless the answer is yes
     for k in ("qa_team", "post_reviews", "review_skill"):
@@ -402,9 +459,12 @@ def policy_mismatch(pol: dict, ans: dict, integ: dict | None = None) -> list[str
     for p in ans.get("projects") or []:
         name = project_name(p)
         want(["repo", name, "autonomy"], p.get("autonomy", "approve"))
-        for k in ("merge_own", "deploy_branch", "brief", "agent_bypass", "domain"):
+        for k in PROJECT_KEYS:
             if k in p:
                 want(["repo", name, k], p[k])
+    for k in hq_rules.HQ_LISTS:
+        if k in (ans.get("rules") or {}):
+            want(["rules", k], ans["rules"][k])
     want(["adapters", "github"], (ans.get("github") or {}).get("enabled") is True)
     au = ans.get("automations") or {}
     if "auto_cleanup" in au:
@@ -465,6 +525,7 @@ def apply(ans: dict, dry: bool) -> list[str]:
         log.append(f"~ {tilde(pf)}: " + ", ".join(sorted(changed_tables(old, new))))
         if not dry:
             pf.write_text(new)
+    log += [f"! rules: {n}" for n in hq_rules.all_notices(tomllib.loads(new), home())]
     rd = CONFIG / "retro.toml"
     text = retro_domains(ans)
     if (rd.read_text() if rd.exists() else None) != text:
@@ -783,6 +844,8 @@ def add_project(a) -> list[str]:
         p["domain"] = a.domain
     if a.merge_own:
         p["merge_own"] = True
+    if getattr(a, "kind", None):
+        p["kind"] = a.kind
     prev = {}
     f = CONFIG / "answers.toml"
     if f.exists():
@@ -814,6 +877,8 @@ def show() -> dict:
         adv = "(settings.json unreadable)"
     return {"home": tilde(home()), "owner": pol.get("owner"), "default": pol.get("default"),
             "repos": {k: v.get("autonomy") for k, v in (pol.get("repo") or {}).items()},
+            "rules": {"hq": {k: v for k, v in (pol.get("rules") or {}).items() if k in hq_rules.HQ_LISTS},
+                      "projects": {k: hq_rules.resolve(pol, home(), k)["packs"] for k in pol.get("repo") or {}}},
             "adapters": pol.get("adapters"), "github": pol.get("github"), "advisorModel": adv,
             "auto_cleanup": (pol.get("auto_cleanup") or {}).get("enabled"),
             "integrations": {n: {"policy": (pol.get("integrations") or {}).get(n), "found": detect(n)}
@@ -832,10 +897,13 @@ def main(argv=None):
     s.add_argument("--path", required=True)
     s.add_argument("--name")
     s.add_argument("--autonomy", choices=AUTONOMY, default="approve")
+    s.add_argument("--kind", choices=tuple(hq_rules.kinds()), help="what the project is: picks its rule packs")
     s.add_argument("--domain", help="project domain in a pinned installation")
     s.add_argument("--merge-own", action="store_true")
     s.add_argument("--no-register", action="store_true", help="do not run `orca repo add`")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("propose")
+    s.add_argument("--path", required=True, action="append")
     sub.add_parser("show")
     a = ap.parse_args(argv)
     if a.cmd == "check":
@@ -849,6 +917,8 @@ def main(argv=None):
     elif a.cmd == "add-project":
         for line in add_project(a):
             print(("dry run: " if a.dry_run else "") + line)
+    elif a.cmd == "propose":
+        print(json.dumps(propose(a.path), indent=1, ensure_ascii=False))
     else:
         print(json.dumps(show(), indent=1, ensure_ascii=False))
 

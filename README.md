@@ -24,6 +24,7 @@ flowchart TD
 - **Control per repository.** Let HQ approve a local test run in one project and just report what happens in another.
 - **Fewer tiny pull requests.** HQ can group related fixes in the queue into one task and one pull request. Large features stay separate.
 - **Plan around usage limits.** Give the planner usage data for each login. It checks both five-hour and weekly limits before suggesting where to run a task.
+- **Rules that fit the project.** Agents start with a base set of rules. Switch packs or single rules off where they do not fit, such as tests and pull requests for your notes.
 - **Less repetition.** Save a correction as a project rule. HQ restores active rules when Claude shortens a long conversation.
 - **A weekly review.** HQ finds recurring problems in session history. You pick the fixes, and HQ checks a week later whether they worked.
 - **Separate work and personal knowledge.** Run a private installation for each, with its own repositories, history, and search indexes.
@@ -87,6 +88,22 @@ Try asking HQ for a result you can check.
 
 If that changes an earlier rule, ask HQ to replace it. Run `/openhq-retro` at the end of the week to review repeated mistakes and choose what to change.
 
+### Choose the rules for each project
+
+OpenHQ comes with short rules in seven packs: `core`, `communication`, `code`, `design`, `research`, `limits`, and `ops`. The setup asks what kind of project each one is and picks the packs. A folder of notes gets `core` and `communication`, so nobody asks for tests or a pull request there.
+
+```toml
+# ~/openhq/policy.toml
+[rules]
+packs_off = ["ops"]            # off everywhere
+
+[repo.journal]
+kind = "notes"                 # code, research, design, notes or personal
+rules_off = ["full-paths"]     # one rule off in this project
+```
+
+`./openhq rules --project journal` shows each rule and where it comes from. Put your own rules into `~/openhq/rules.own.toml`; updates leave that file alone. Four safety rules (secrets, irreversible steps, money, and sending in your name) stay on. [All switches](skills/openhq/references/rules.md)
+
 ### Know when to pause
 
 Say “stop watching” to turn off monitoring and “watch” to turn it back on. To stop new tasks while you review work, use `pause` below. An active agent may finish its current turn before it gets the stop request.
@@ -127,7 +144,7 @@ For multiple logins, set up each login on the host and configure routing and usa
 
 ### Update or uninstall
 
-From the clone, preview changes with `./install.sh --update --dry-run`, then run `./install.sh --update`. The installer preserves your home files. Compare any new `.kit-new` templates with yours before restarting. Installations under an older product name stay separate.
+From the clone, preview changes with `./install.sh --update --dry-run`, then run `./install.sh --update`. The installer preserves your home files. Compare any new `.kit-new` templates with yours before restarting. Coming from 0.5.0, read the [upgrade note](CHANGELOG.md#upgrade-from-050). Installations under an older product name stay separate.
 
 Run `./install.sh --uninstall` to keep edited files and local state. Adding `--purge-state` deletes HQ’s state. [Back up first](docs/backup.md).
 
@@ -143,6 +160,6 @@ Run `sh tests/sandbox.sh` for the full check. It uses a temporary home, fake wor
 
 ### Further reading
 
-- [Operating rules](templates/home/CLAUDE.md) · [Policy template](templates/home/policy.toml) · [Memory](docs/memory.md)
+- [Rule packs](skills/openhq/references/rules.md) · [Policy template](templates/home/policy.toml) · [Memory](docs/memory.md)
 - [Scheduling](docs/scheduling.md) · [Backups](docs/backup.md) · [Optional integrations](docs/integrations.md)
 - [Architecture](docs/architecture.md) · [Adapters](docs/adapters.md) · [Porting to another host](docs/architecture.md#porting-to-another-host) · [Changelog](CHANGELOG.md)

@@ -119,6 +119,7 @@ from pathlib import Path
 
 import hq_domain
 import hq_ops
+import hq_rules
 
 DOMAIN = hq_domain.activate()
 
@@ -436,6 +437,9 @@ def now_ms() -> int:
 
 def mins_since(ts_ms) -> float | None:
     return None if not ts_ms else round((now_ms() - ts_ms) / 60000, 1)
+
+
+HOOK_MAX_CHARS = 9_900     # Claude Code replaces hook output over 10,000 characters with a 2,000-character preview
 
 
 def clip(s, n):
@@ -1022,12 +1026,15 @@ def policy_problems(p) -> list[str]:
                 errs.append(f"[{where}] escalate {pat!r} is not a valid regex: {e}")
         if "qa" in t and t["qa"] not in (*QA_MODES, "none"):
             errs.append(f"[{where}] qa = {t['qa']!r}: use \"browser\" or \"none\"")
+        if "review_path" in t and not isinstance(t["review_path"], str):
+            errs.append(f"[{where}] review_path must be a text in quotes")
         if "create_timeout_s" in t and (isinstance(t["create_timeout_s"], bool) or not isinstance(t["create_timeout_s"], int)):
             errs.append(f"[{where}] create_timeout_s must be a whole number of seconds")
     for k in RESOURCE_DEFAULTS:
         v = (p.get("resources") or {}).get(k) if isinstance(p.get("resources"), dict) else None
         if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0):
             errs.append(f"[resources] {k} = {v!r}: write a number of GB (load: per core), without quotes")
+    errs += hq_rules.problems(p)
     integ = p.get("integrations") if isinstance(p.get("integrations"), dict) else {}
     for table, keys in (("github", ("post_reviews",)), ("advisor", ("enabled", "never_as_worker")), ("auto_cleanup", ("enabled",)),
                         ("integrations", tuple(integ))):  # every integration key: deja, hindsight, firecrawl, ...
@@ -1183,6 +1190,11 @@ def draft_gates_re(gates) -> re.Pattern | None:
         return None
 
 
+def project_rules(repo: str | None, policy: dict | None = None) -> dict:
+    """The rule packs and rules in force for one project (Orca's repo name); None = the HQ session (hq_rules.resolve)."""
+    return hq_rules.resolve(load_policy() if policy is None else policy, HQ_HOME, repo)
+
+
 def policy_for(repo: str | None, policy: dict | None = None) -> dict:
     """{"autonomy": full|approve|brief, "escalate": compiled regex or None} for one repo (Orca's repo name)."""
     policy = load_policy() if policy is None else policy
@@ -1196,6 +1208,7 @@ def policy_for(repo: str | None, policy: dict | None = None) -> dict:
             "continue": frozenset(merged.get("continue", [])),  # item kinds HQ may act on without the user
             "agent_bypass": merged.get("agent_bypass") is True,  # new checkouts: --dangerously-skip-permissions
             "create_timeout_s": int(merged.get("create_timeout_s", 90)),  # `worktree create` (Shared Paths are slow)
+            "review_path": " ".join(str(merged.get("review_path") or "").split()),  # how a change is reviewed, by its size
             "merge_own": merged.get("merge_own") is True,  # ship agents merge, deploy and verify themselves
             # where the repo's own pre-merge CI wait is written (a doc or command its agents follow); none -> the
             # head-SHA recipe in MERGE_OWN_WAIT_FALLBACK
@@ -2273,6 +2286,9 @@ def usage_limit_why(task: dict | None, repo: str | None, policy: dict, line: str
     return f"{who} stopped on the Claude usage limit ({line}): no automatic resume; tell the owner when it resets"
 
 
+RESULT_LINE_MAX = 2000  # an agent's HQ-RESULT line, stored whole: its evidence link stands at the end
+
+
 def task_verdict(task: dict, agent: dict, path: str | None, git: dict | None, pr: dict | None, src,
                  reviewed: bool | None = None, policy: dict | None = None):
     """(kind, why, evidence) for a task whose agent ended a turn: its contract is met only with evidence.
@@ -2284,7 +2300,7 @@ def task_verdict(task: dict, agent: dict, path: str | None, git: dict | None, pr
     found = TASK_RESULT_RE.findall(msg)
     if not found:
         return "task_unmet", f"{tid} ended a turn without an HQ-RESULT line: read its last message", clip(msg, 400)
-    verdict, outcome = found[-1][0].lower(), clip(found[-1][1], 160)
+    verdict, outcome = found[-1][0].lower(), clip(found[-1][1], RESULT_LINE_MAX)
     if verdict == "blocked":
         return "task_unmet", f"{tid} is blocked: {outcome}", clip(msg, 400)
     if task["shape"] == "scout":
@@ -4618,7 +4634,7 @@ def collect(src, *, with_pr=True, with_git=True, with_inbox=True, state=None, po
                             **({"result_line": True} if result_line else {}))
                         res = TASK_RESULT_RE.findall(a.get("lastAssistantMessage") or "")
                         if res:  # kept on the task: CI can close it after the worker exits; a next task's brief cites it
-                            task_results[tid] = {"line": clip(f"HQ-RESULT: {res[-1][0].lower()} — {res[-1][1]}", 300),
+                            task_results[tid] = {"line": clip(f"HQ-RESULT: {res[-1][0].lower()} — {res[-1][1]}", RESULT_LINE_MAX),
                                                  "ms": turn, "steps": reply_steps(a["lastAssistantMessage"])}
                 elif (turn or 0) <= closed_by_handle.get(handle, 0):
                     pass  # reported as its task's result
@@ -4932,7 +4948,7 @@ def collect(src, *, with_pr=True, with_git=True, with_inbox=True, state=None, po
         t, pb = tasks[tid], probe.get(tid) or {}
         if pb.get("result"):
             line, ms = pb["result"][0], pb["result"][1] or t.get("result_ms") or now_ms()
-            if t.get("result_ms") and _norm_title(t.get("result")) == _norm_title(line):
+            if t.get("result_ms") and same_result_line(t.get("result"), line):
                 ms = t["result_ms"]  # already on the task (its pane saw it): never re-date a result HQ may have named
             else:
                 task_results[tid] = {"line": line, "ms": ms, "steps": pb.get("steps", [])}
@@ -6911,6 +6927,18 @@ def asks_line_change(before: str | None, after: str | None, n) -> dict:
     return {"asks_line": "changed", "asks_line_now": after}
 
 
+def question_hint(summary: str | None, proposal: str | None) -> str | None:
+    """Rule one-question: why this decision is hard to answer with one number, or None. A hint, never a refusal."""
+    text = re.sub(r"\S+://\S+|`[^`]*`|«[^»]*»|\"[^\"]*\"", " ", f"{summary or ''}\n{proposal or ''}")
+    marks = len(re.findall(r"\?+", text))
+    if marks > 1:
+        return (f"{marks} questions in one decision: ask one, and open another decision for each of the others, so that "
+                "one number answers it")
+    if marks and re.search(r"\bor\b", text, re.I) and not re.search(r"(?:^|\s)\(?1[.):]", text):
+        return "options without numbers: write them as 1., 2., 3. with your recommendation, so that one number answers it"
+    return None
+
+
 def decision_open_short(out: list[dict]) -> str:
     """`decision open` without --json: every `decision N open` line first, then the hints of each under a heading that
     says the decision WAS created, then one last line naming the ids again. A head or a tail of the output both show
@@ -6968,9 +6996,11 @@ def cmd_decision(args):
                                       "summary": r.get("summary"), "holds": [hold_line(h) for h in held]},
                                      ensure_ascii=False))
                     sys.exit(2)
+            ask_rule = hq_rules.on(project_rules(None), "one-question")
             for r in req:
                 if not r.get("summary") or not r.get("proposal"):
                     sys.exit("decision open: every entry needs summary and proposal")
+                hint = {"question_check": h_} if ask_rule and (h_ := question_hint(r["summary"], r["proposal"])) else {}
                 same = next((d for d in decs.values() if d["status"] == "open" and r.get("key")
                              and d.get("key") == r["key"]), None)
                 obl_keys = {r.get("key"), *(r.get("obligations") or [])}
@@ -6979,7 +7009,7 @@ def cmd_decision(args):
                     same.update(summary=r["summary"], proposal=r["proposal"], **({"kind": r["kind"]} if r.get("kind") else {}))
                     urgency_apply(same, r.get("_urgency") or {})  # kept unless a new class is given
                     linked = obligation_autolink(state, "decision", same["id"], obl_keys, obl_text)
-                    out.append({"id": same["id"], "reused": True, **urgency_out(same),
+                    out.append({"id": same["id"], "reused": True, **urgency_out(same), **hint,
                                 **({"obligations": linked} if linked else {})})
                     continue
                 n = next_id(state, "decision_seq")
@@ -6999,7 +7029,7 @@ def cmd_decision(args):
                             **({"ask_anyway": clip(why_anyway, 300)} if why_anyway else {})})
                 timeline(f"decision {n} opened: {clip(r['summary'], 160)}", meta.get("repo"), "decision")
                 linked = obligation_autolink(state, "decision", n, obl_keys, obl_text)
-                out.append({"id": n, **urgency_out(decs[str(n)]), **({"context": ctx} if ctx else {}),
+                out.append({"id": n, **urgency_out(decs[str(n)]), **hint, **({"context": ctx} if ctx else {}),
                             **({"obligations": linked} if linked else {}),
                             **({"possible_covering_grants": covering_grant_lines(grants)} if grants else {}),
                             **({"say": GRANT_SAY} if grants and not why_anyway else {})})
@@ -8234,16 +8264,17 @@ MERGE_OWN_TEXT = (  # a repo with merge_own = true: its agent merges and ships i
     " Then run the merge as its own Bash call, with nothing around it: `gh pr merge <n> "
     "--squash --delete-branch` (or the repo's merge flag), with no `cd`, `;`, `&&`, `|`, `2>&1` or `sleep` in the "
     "same call. A compound merge command goes to the auto-mode classifier and is denied as \"Merge Without "
-    "Review\". Check the result in the next call, then deploy and verify on prod. Before the merge, review "
-    "your own diff once and fix its real findings in the same PR.")
+    "Review\". Check the result in the next call, then deploy and verify on prod. ")
+MERGE_OWN_REVIEW = "Before the merge, review your own diff once and fix its real findings in the same PR."
 
 
 def merge_own_text(repo: str | None, policy: dict | None = None) -> str:
     """The merge-own paragraph of a ship brief: the repo's CI wait (its pre-merge gate, else the head-SHA recipe),
     then the merge rules."""
-    gate = policy_for(repo, policy)["pre_merge_gate"]
+    pol = policy_for(repo, policy)
+    gate = pol["pre_merge_gate"]
     wait = MERGE_OWN_WAIT_GATE.format(gate=gate) if gate else MERGE_OWN_WAIT_FALLBACK
-    return wait + MERGE_OWN_TEXT
+    return wait + MERGE_OWN_TEXT + (pol["review_path"] or MERGE_OWN_REVIEW)
 
 
 def advisor_rule(t: dict) -> str:
@@ -8288,6 +8319,18 @@ QA_RULES = {"browser": ("This repo has a UI. After every UI change, check it you
                         "report done on a UI change you did not see working.")}
 
 
+NO_CODE_DELIVER = ("Shape: do the work in this folder and save the changed files here. This project is not run as a code "
+                   "project: no test run, commit, branch or pull request is expected unless the task asks for one. Name "
+                   "the files you changed in your HQ-RESULT line; that line is the evidence.")
+
+
+def brief_rules(eff: dict, shape: str) -> str:
+    """The project's rules as a section of the task brief, without those the brief already says at length."""
+    rows = [r for r in hq_rules.for_reader(eff, "worker", shape) if r.get("brief") != "built-in"]
+    return ("\n\n# Rules for this project\n\nThe task above comes first where it is more specific.\n\n"
+            + "\n".join(hq_rules.lines(rows))) if rows else ""
+
+
 WAIT_TEXT = ("Waiting on something you started (a build, a test run, a deploy, a reply): run it in the background and "
              "let its notification wake you; never a foreground `sleep` loop. Never defer a step («later», «tomorrow») "
              "unless a real gate stops it now (a refusal, a limit, a user decision): name that gate.")
@@ -8295,10 +8338,10 @@ SCOUT_APPEND_TEXT = ("Report by heredoc appends only: one `cat > <report> <<'EOF
                      "`cat >> <report> <<'EOF'`; never rewrite the report.")
 
 
-def keep_text(t: dict) -> str:
+def keep_text(t: dict, waits: bool = True) -> str:
     """What survives a compaction: the report as the agent goes, and HQ's later messages in the relays file; how to
-    wait, and (scouts) how to write the report."""
-    return (f"{WAIT_TEXT} " + (SCOUT_APPEND_TEXT + " " if t.get("shape") == "scout" else "")
+    wait (`waits`, rule no-idle-waits), and (scouts) how to write the report."""
+    return ((f"{WAIT_TEXT} " if waits else "") + (SCOUT_APPEND_TEXT + " " if t.get("shape") == "scout" else "")
             + f"Your report file is {REPORTS_DIR / (t['id'] + '.md')}. Write important findings and decisions to it as "
             "you make them, not only at the end: a compaction can drop them. HQ's later messages to you are saved in "
             f"{relays_file(t['id'])}; after a compaction, re-read this brief and that file: they beat the summary.")
@@ -8312,7 +8355,10 @@ def process_card(repo: str | None) -> str:
 
 
 def task_brief(t: dict) -> str:
-    """The full brief (Markdown, written to briefs/<T>.md): the task, its delivery path, and the done signal."""
+    """The full brief (Markdown, written to briefs/<T>.md): the task, its delivery path, the rules of its project
+    (project_rules: a pack or rule that is switched off there is not in the brief) and the done signal."""
+    eff = project_rules(t.get("repo"))
+    code = hq_rules.pack_on(eff, "code")
     if t["shape"] == "scout":
         deliver = (f"Shape: scout. Investigate only: do not change, commit or push project files. "
                    f"Write your report as Markdown to {REPORTS_DIR / (t['id'] + '.md')}.")
@@ -8342,6 +8388,8 @@ def task_brief(t: dict) -> str:
     elif t["deliver"] == "existing-pr":
         deliver = (f"Shape: ship on the existing PR {t['pr_ref']}. Commit on that PR's branch and push it; "
                    "do not open a new PR.")
+    elif t["deliver"] == "none" and not code:
+        deliver = NO_CODE_DELIVER
     elif t["deliver"] == "none":
         deliver = ("Shape: nothing to deliver (triage, a reply, a watch): no commit, push or PR is expected unless "
                    "the task says so; your HQ-RESULT line is the evidence.")
@@ -8355,7 +8403,7 @@ def task_brief(t: dict) -> str:
                    "CI; HQ watches it, closes the task when it is green, and comes back to you only if it fails.")
     if t["shape"] == "ship" and (conv := policy_for(t.get("repo"))["brief"]):  # shipping conventions
         deliver = f"{deliver} {conv}"
-    if t["shape"] == "ship" and (qa := policy_for(t.get("repo"))["qa"]):
+    if t["shape"] == "ship" and hq_rules.pack_on(eff, "design") and (qa := policy_for(t.get("repo"))["qa"]):
         deliver = f"{deliver} {QA_RULES[qa]}"
     if t.get("promoted_from"):
         deliver = (f"Start from the report of scout {t['promoted_from']} at {t['scout_report']}: read it first "
@@ -8370,19 +8418,28 @@ def task_brief(t: dict) -> str:
     card = process_card(t.get("repo"))
     if card:
         deliver += "\n\n" + card
-    deliver += (f"\n\nRead {HQ_HOME / 'knowledge/index.md'} and the relevant topics before work. "
-                "Use one helper per check. Finish all doable tails here and keep this session for owner review.")
-    deliver += ("\n\nRoot cause first. For each anomaly, reproduce it, identify the cause and fix it in this "
-                "task when authorized. Report a root cause line with file and line or command evidence. "
-                "If blocked, name the fix and the gate. Apply this to helpers too. Finish or stop background "
-                "jobs before reporting unless the task explicitly asks to leave one running. "
-                "Record reusable findings as REUSE: <when to use it> — <evidence or path>.")
+    say = [f"Read {HQ_HOME / 'knowledge/index.md'} and the relevant topics before work."] \
+        if hq_rules.on(eff, "knowledge-first") else []
+    if hq_rules.on(eff, "one-helper"):
+        say.append("Use one helper per check.")
+    if hq_rules.on(eff, "finish-here"):
+        say.append("Finish all doable tails here and keep this session for owner review.")
+    if say:
+        deliver += "\n\n" + " ".join(say)
+    if hq_rules.on(eff, "root-cause"):
+        deliver += ("\n\nRoot cause first. For each anomaly, reproduce it, identify the cause and fix it in this "
+                    "task when authorized. Report a root cause line with file and line or command evidence. "
+                    "When two fixes in a row fail the same check, stop fixing and test the assumption both rest on. "
+                    "If blocked, name the fix and the gate. Apply this to helpers too.")
+    deliver += ("\n\nFinish or stop background jobs before reporting unless the task explicitly asks to leave one "
+                "running. Record reusable findings as REUSE: <when to use it> — <evidence or path>.")
     return (f"# [from OpenHQ] Task {t['id']}: {t['title']}\n\n{t['task'].strip()}\n\n{deliver}\n\n"
-            f"Done when: {' '.join(t['done'].split())}.\n\n{advisor_rule(t)}{recall_tools_line()}\n\n{CREDENTIAL_RULE}{memory}\n\n"
-            f"{keep_text(t)}\n\nIf a step needs an approval you don't have (a permission "
+            f"Done when: {' '.join(t['done'].split())}.\n\n{advisor_rule(t)}{recall_tools_line()}\n\n{CREDENTIAL_RULE}{memory}"
+            f"{brief_rules(eff, t['shape'])}\n\n# How to finish\n\n"
+            f"{keep_text(t, hq_rules.on(eff, 'no-idle-waits'))}\n\nIf a step needs an approval you don't have (a permission "
             f"prompt or a guard), don't wait on it: finish everything else first, then report it as blocked with "
             f"the exact command, so HQ can get it approved.\n\n{NEXT_LINE_TEXT} End your final message with one line, exactly "
-            f"`HQ-RESULT: done — <one-line outcome> <evidence link: PR, CI run, report path or issue URL>` or "
+            f"`HQ-RESULT: done — <one-line outcome> <evidence{' link: PR, CI run, report path or issue URL' if code else ': the files or the report path'}>` or "
             f"`HQ-RESULT: blocked — <what you need, with the exact command when it is an approval>`. When you "
             f"wrote a report or another file for the user, give its full path on a line of its own.\n")
 
@@ -9164,6 +9221,9 @@ def cmd_start(args):
         if bad_r:
             sys.exit(bad_r)
         args.repo_id = repo_id
+    code_on = hq_rules.pack_on(project_rules(repo), "code")
+    if args.shape == "ship" and not args.deliver and not code_on:
+        args.deliver = "none"  # no code pack: nobody is asked for a commit or a pull request
     if args.shape == "ship" and not args.deliver:
         sys.exit("start: a ship task needs --deliver pr|local|existing-pr:<owner/repo#n>|none")
     review_pr = getattr(args, "pr", None)
@@ -9323,7 +9383,9 @@ def cmd_start(args):
             print(json.dumps({"ok": False, "refused": why, "escalate": False, "retry_after_s": NAME_RETRY_S},
                              ensure_ascii=False))
             sys.exit(2)
-        start_warns = [w_ for w_ in (start_dup_warning(st, args.title, repo, now_ms()),) if w_]
+        start_warns = [w_ for w_ in (start_dup_warning(st, args.title, repo, now_ms()),
+                                     start_deliver_warning(repo, args.deliver, code_on),
+                                     start_name_warning(args.name, args.title, repo)) if w_]
         tid = f"T{next_id(st, 'task_seq')}"
         t = {"id": tid, "title": clip(args.title, 80), "shape": args.shape,
              "task": args.task or f"Review {pr_ref}: a colleague's PR where the owner is the reviewer.",
@@ -9495,6 +9557,27 @@ def cmd_start(args):
     print(json.dumps({**result, "handle": t.get("handle"), **({"warnings": start_warns} if start_warns else {})},
                      ensure_ascii=False, indent=1))
     sys.exit(0 if result.get("ok") else 1)
+
+
+def start_deliver_warning(repo: str | None, deliver: str | None, code_on: bool) -> str | None:
+    """A pull request asked for in a project without the code pack: the explicit word wins, and is said."""
+    if code_on or not (deliver or "").startswith(("pr", "existing-pr")):
+        return None
+    return (f"no-code-pack: {repo} has the code pack switched off, but --deliver {deliver} asks for a pull request: the "
+            "brief asks for it, without the code rules")
+
+
+ID_NAME_RE = re.compile(r"(?:[a-z]{0,7}[-_]?)?\d+(?:[-_]\d+)*|(?:wt|tmp|temp|test|new|task|agent|work|worktree|branch|wip)[-_]?\d*",
+                        re.I)
+
+
+def start_name_warning(name: str | None, title: str | None, repo: str | None) -> str | None:
+    """Rule readable-names: a new workspace whose name is an id or a scratch word; its folder and branch carry the name."""
+    if not name or not ID_NAME_RE.fullmatch(name.rsplit("/", 1)[-1]) or not hq_rules.on(project_rules(repo), "readable-names"):
+        return None
+    words = re.findall(r"[a-z0-9]+", (title or "").lower())[:5]
+    better = f", for example `{'-'.join(words)}`" if len(words) > 1 else ""
+    return f"unreadable-name: --name {name} does not say what the work is; use 2 to 5 plain English words{better}"
 
 
 START_DUP_WINDOW_MS = 10 * 60_000  # two starts of one task a minute apart are a double start, not two tasks
@@ -11150,9 +11233,12 @@ def full_rule(e):
 
 
 def cmd_rules(args) -> None:
-    """`hq.py rules --active`: the owner rules in force, one line each."""
+    """`rules --active`: the owner's journal rules in force. `--project NAME` / `--hq`: the packs and rules a project or
+    the HQ session really gets, and where each comes from."""
+    if getattr(args, "hq", False) or getattr(args, "project", None):
+        return print_effective_rules(None if args.hq else args.project, getattr(args, "json", False))
     if not getattr(args, "active", False):
-        sys.exit("rules: `rules --active [--full|--max-bytes N|--json]`")
+        sys.exit("rules: `rules --hq`, `rules --project NAME` or `rules --active [--full|--max-bytes N|--json]`")
     rules = active_rules()
     if getattr(args, "json", False):
         print(json.dumps([{"id": e["id"], "date": time.strftime("%Y-%m-%d", time.localtime(e.get("epoch", 0))),
@@ -11168,6 +11254,105 @@ def cmd_rules(args) -> None:
     cap = getattr(args, "max_bytes", None) or RULES_ACTIVE_BYTES
     lines, _ = rules_active_lines(rules, cap)
     print("\n".join(lines) if lines else "- no active owner rules")
+
+
+OLD_LIST_NOTICE = ("CLAUDE.md in the HQ home still holds the rule list of OpenHQ 0.5.0 (## Operating rules). No switch "
+                   "reaches that text: delete the section, or take the new CLAUDE.md.kit-new")
+
+
+def rule_notices(notices: list[str]) -> list[str]:
+    out = list(notices)
+    if policy_problem():
+        out.insert(0, f"policy problem: {policy_problem()}")
+    if hq_rules.old_list(HQ_HOME):
+        out.append(OLD_LIST_NOTICE)
+    return out
+
+
+def print_effective_rules(project: str | None, as_json: bool) -> None:
+    policy = load_policy()
+    eff = project_rules(project, policy)
+    notes = rule_notices(eff["notices"])
+    if project is not None and project not in (policy.get("repo") or {}):
+        notes.insert(0, f"policy.toml has no [repo.{project}]: these are the defaults")
+    if as_json:
+        print(json.dumps({**eff, "notices": notes, "rules": [
+            {k: r.get(k) for k in ("id", "pack", "on", "source", "origin", "for", "locked", "text", "why")}
+            for r in eff["rules"]]}, ensure_ascii=False, indent=1))
+        return
+    who = {"hq": "HQ", "worker": "agents", "both": "HQ and agents"}
+    rows = [r for r in eff["rules"] if project is None or r["for"] != "hq"]  # an agent never gets an HQ-only rule
+    if project is None:
+        rows = [r for r in rows if r["for"] != "worker"]
+    live, off = [r for r in rows if r["on"]], [r for r in rows if not r["on"]]
+    print(f"# Rules of {project or 'the HQ session'}: {len(live)} on, {len(off)} off")
+    print(f"packs on: {', '.join(eff['packs']) or 'none'}" + (f"  ({eff['choice']})" if eff["choice"] else ""))
+    for n in notes:
+        print(f"! {n}")
+    for r in live:
+        print(f"\n[on]  {r['id']} · {r['pack']} · from {r['origin']} · {r['source']} · for {who[r['for']]}\n      {r['text']}"
+              + (f"\n      Why: {r['why']}" if r["why"] else ""))
+    if off:
+        print("\nOff:")
+        for r in off:
+            print(f"[off] {r['id']} · {r['pack']} · {r['source']}")
+    print("\nNot part of the packs: the owner's rules that HQ recorded (`hq.py rules --active`), and the tool rules imported "
+          "in ~/.claude/CLAUDE.md, which every session on this computer reads ([integrations] in policy.toml).")
+
+
+def pack_rules_text(cap: int = HOOK_MAX_CHARS) -> str:
+    """The HQ session's rules (SessionStart). Under HOOK_MAX_CHARS: Claude Code shows only a preview of longer output."""
+    eff = project_rules(None)
+    head = ["# OpenHQ rules in force (`hq.py rules --hq` gives the reasons and sources)"]
+    head += [f"! {n}" for n in rule_notices(hq_rules.all_notices(load_policy(), HQ_HOME))]
+    if own := hq_rules.own_choices(load_policy()):
+        head += ["Projects with their own switches. Ask there only for what their packs ask for "
+                 "(`hq.py rules --project NAME`):", *own]
+    body = hq_rules.lines(hq_rules.for_reader(eff, "hq"))
+    text = "\n".join([*head, *body])
+    if len(text) <= cap:
+        return text
+    more = "- … more rules than fit here: run `hq.py rules --hq` now and read them all"
+    safety = [f"- {r['text']}" for r in eff["rules"] if r.get("locked")]  # named before anything that may be cut
+    body = [x for x in body if x not in safety]
+    while body and len("\n".join([head[0], more, *safety, *head[1:], *body])) > cap:
+        body.pop()
+    return "\n".join([head[0], more, *safety, *head[1:], *body])[:cap]
+
+
+def cmd_hook_pack_rules(args) -> None:
+    """SessionStart hook of the HQ home: the rules in force. Prints nothing anywhere else."""
+    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not project or is_hq_home(project):
+        print(pack_rules_text())
+
+
+def pack_hook_wired() -> bool:
+    """The home's settings carry the rules hook. An edited settings.json of 0.5.0 does not: recall prints them then."""
+    try:
+        return "hook-pack-rules" in (HQ_HOME / ".claude" / "settings.json").read_text()
+    except OSError:
+        return False
+
+
+def repo_of_path(path: str | None) -> str | None:
+    """The project a folder belongs to: the HQ task that runs there, else the main checkout's folder name."""
+    if not path:
+        return None
+    if t := task_for_cwd(load_state(), path):
+        return t.get("repo")
+    code, out, _ = run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], timeout=5)
+    return Path(out.strip()).parent.name if code == 0 and out.strip() else None
+
+
+def cmd_rule_on(args) -> None:
+    """For hooks: exit 1 when the pack or rule is switched off for the project of --cwd, else 0 (also on any doubt)."""
+    try:
+        eff = project_rules(repo_of_path(args.cwd))
+        name = args.name
+        sys.exit(0 if (hq_rules.pack_on(eff, name) if name in hq_rules.packs() else hq_rules.on(eff, name)) else 1)
+    except Exception:  # noqa: BLE001 - a guard keeps guarding when its switch cannot be read
+        sys.exit(0)
 
 
 def quote_norm(s: str) -> str:
@@ -11303,6 +11488,20 @@ def pop_lost_line(session: str | None) -> str:
     return line
 
 
+def hook_fit(lines: list[str], cap: int = HOOK_MAX_CHARS) -> str:
+    """The lines as one hook text. Over the limit Claude Code would show only a 2,000-character preview, so the longest
+    lines are shortened, and the text says where the rest is."""
+    text = "\n".join(lines)
+    if len(text) <= cap:
+        return text
+    more = "# Shortened to fit: read the full rules now with `hq.py rules --active --full`"
+    for width in (600, 400, 300, 200, 150, 110, 80, 50, 30):
+        text = "\n".join([more, *(clip(ln, width) if not ln.startswith("#") else clip(ln, 1200) for ln in lines)])
+        if len(text) <= cap:
+            return text
+    return text[:cap]
+
+
 def cmd_hook_rules_start(args) -> None:
     """Restore HQ rules as structured context, or a preview for older hook registrations."""
     try:
@@ -11322,7 +11521,7 @@ def cmd_hook_rules_start(args) -> None:
                 out.extend(f"[{r['provenance']}] {r['text']}" for r in recent)
             out.append(f"# {reply_contract()}")
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                             "additionalContext": "\n".join(out)}}, ensure_ascii=False))
+                             "additionalContext": hook_fit(out)}}, ensure_ascii=False))
             return
         lines, _ = rules_active_lines(active_rules(), RULES_ACTIVE_BYTES)
         out.append("# Owner rules in force (hq.py rules --active; they beat the compaction summary)")
@@ -13590,7 +13789,8 @@ def schedule_result_items(state: dict, now: int) -> list[dict]:
 
 
 DEJA_TIMEOUT_S = 5
-RECALL_MAX_BYTES = 14_000  # `recall` output cap (~4k tokens)
+RECALL_MAX_BYTES = HOOK_MAX_CHARS  # `recall` output cap; bytes, so a non-Latin text stays under it too
+RECALL_RULES_CHARS = 6_000  # of those, the rule list's share in a home without the rules hook
 FOLLOWUP_RECALL_D = 2      # recall lists follow-ups due within this many days; later ones by number only
 DEJA_MAX_CHARS = 2400  # ~600 tokens
 
@@ -13660,6 +13860,7 @@ def cmd_recall(args):
     policy = load_policy()
     if policy_problem():  # first line: a missing or broken policy changes what HQ may do
         out.append(f"## POLICY PROBLEM: {policy_problem()}. Tell the user before other work.")
+    rules_here = "" if pack_hook_wired() else pack_rules_text(RECALL_RULES_CHARS)  # a home whose settings.json predates the rules hook
     # constraint B: a due retro is on the first screen of every HQ session, not only in a watcher wake
     if retro_due(state, policy, now_ms()):
         out.append(f"## {T('retro_due')}: offer the weekly retro (`openhq-retro` skill) before other work; "
@@ -13784,14 +13985,18 @@ def cmd_recall(args):
         out.append("## deja: what HQ sessions concluded (2 days)")
         out += deja_recap()
     out.append("Next: run the HQ cycle (`hq.py snapshot`) before answering anything that depends on current state.")
-    print("\n".join(recall_cap(out)))
+    if getattr(args, "full", False):
+        return print("\n".join([*out, *([rules_here] if rules_here else [])]))
+    print("\n".join(recall_cap(out, RECALL_MAX_BYTES - (len(rules_here) + 1 if rules_here else 0))))
+    if rules_here:
+        print(rules_here)
 
 
 def recall_cap(out: list[str], cap: int = RECALL_MAX_BYTES) -> list[str]:
     """The SessionStart hook injects this after every compaction:
-    over the cap, the oldest timeline rows go first, then the oldest last actions."""
+    over the cap, the oldest timeline rows go first, then the oldest last actions, then the schedule rows."""
     size = lambda xs: len("\n".join(xs).encode())
-    for head in ("## Timeline", "## Last actions"):
+    for head in ("## Timeline", "## Last actions", "## Schedules"):
         if size(out) <= cap:
             break
         start = next((i for i, ln in enumerate(out) if ln.startswith(head)), None)
@@ -13807,6 +14012,15 @@ def recall_cap(out: list[str], cap: int = RECALL_MAX_BYTES) -> list[str]:
                 i += 1
         if cut:
             out.insert(start + 1, f"- …{cut} older rows cut to keep recall under {cap // 1000} KB")
+    cut = 0
+    while size(out) > cap - 110 * bool(cut or size(out) > cap):  # still over: list rows from the end; headings stay
+        i = next((i for i in range(len(out) - 1, 0, -1) if out[i].startswith("- ")), None)
+        if i is None:
+            break
+        out.pop(i)
+        cut += 1
+    if cut:
+        out.insert(1, f"## {cut} rows left out for size: run `hq.py recall --full` before you act")
     return out
 
 
@@ -14779,6 +14993,12 @@ def results_undelivered(state: dict) -> list[tuple[dict, str]]:
     return sorted(rows, key=lambda r: r[0].get("result_ms") or 0)
 
 
+def same_result_line(stored: str | None, line: str | None) -> bool:
+    """One HQ-RESULT, also when the stored copy was cut («…») by the shorter limit of an earlier release."""
+    a, b = _norm_title(stored), _norm_title(line)
+    return a == b or (a.endswith("…") and len(a) > 200 and b.startswith(a[:-1].rstrip()))
+
+
 def _norm_title(s: str | None) -> str:
     return re.sub(r"\s+", " ", str(s or "").lower()).strip(" .\"'`")
 
@@ -15355,7 +15575,7 @@ def transcript_tail_state(f: Path | None, max_bytes: int = 2_000_000) -> dict:
         hit = next((m for ln in reversed(text.splitlines()) if (m := RESULT_LINE_RE.match(ln))), None)
         if hit:
             out["steps"] = reply_steps(text)
-            out["result"] = (clip(f"HQ-RESULT: {hit.group(1).lower()} — {hit.group(2).strip()}", 300), ms)
+            out["result"] = (clip(f"HQ-RESULT: {hit.group(1).lower()} — {hit.group(2).strip()}", RESULT_LINE_MAX), ms)
     return out
 
 
@@ -19377,6 +19597,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("recall")
     s.add_argument("--limit", type=int, default=6, help="how many recent log actions to show")
     s.add_argument("--no-deja", action="store_true", help="skip the deja recap (it takes seconds)")
+    s.add_argument("--full", action="store_true", help="every row: no cap for the hook")
     s.set_defaults(fn=cmd_recall)
     s = sub.add_parser("watch-mode")
     s.add_argument("mode", choices=["on", "off"])
@@ -19414,8 +19635,16 @@ def build_parser() -> argparse.ArgumentParser:
                    f"plus every `--permanent` one, under {RULES_ACTIVE_BYTES} bytes")
     s.add_argument("--full", action="store_true", help="with --active: no size cap")
     s.add_argument("--max-bytes", type=int, help="with --active: the size cap in UTF-8 bytes")
+    s.add_argument("--project", metavar="NAME", help="the packs and rules agents of this project get, and where each comes from")
+    s.add_argument("--hq", action="store_true", help="the same for the HQ session")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_rules)
+    s = sub.add_parser("hook-pack-rules", help="SessionStart hook of the HQ home: the rules in force")
+    s.set_defaults(fn=cmd_hook_pack_rules)
+    s = sub.add_parser("rule-on", help="for hooks: exit 1 when a pack or rule is off for the project of --cwd")
+    s.add_argument("name")
+    s.add_argument("--cwd", default=os.getcwd())
+    s.set_defaults(fn=cmd_rule_on)
     for name, fn, hlp in (("hook-precompact", cmd_hook_precompact, "PreCompact hook of the HQ home: the owner rules "
                                                                    "to keep verbatim in the summary"),
                           ("hook-postcompact", cmd_hook_postcompact, "PostCompact hook of the HQ home: journals which "

@@ -1,6 +1,6 @@
 ---
 name: openhq-setup
-description: Set up or change OpenHQ after install.sh - checks prerequisites, asks the owner a few questions (autonomy, retro day, which projects, GitHub, advisor, deja and Hindsight when installed, automations), shows the changes, and applies them only on yes. Also adds one project later. Use for /openhq-setup, "set up OpenHQ", "add a project to HQ", "change HQ's autonomy / retro day".
+description: Set up or change OpenHQ after install.sh - checks prerequisites, asks the owner a few questions (autonomy, retro day, which projects and what kind each one is, GitHub, advisor, deja and Hindsight when installed, automations), shows the changes, and applies them only on yes. Also adds one project later. Use for /openhq-setup, "set up OpenHQ", "add a project to HQ", "change HQ's autonomy / retro day".
 ---
 
 # OpenHQ setup
@@ -26,7 +26,7 @@ Before registration, check for `~/.config/openhq/domain`. In a pinned home give 
 
 2. **Start from the last answers.** If `~/.config/openhq/answers.toml` exists, read it and use those values as the recommended options below. A change of one thing ("set retro to Monday") needs only that question: edit the file, then go to step 5.
 
-3. **Ask, in two AskUserQuestion calls** (4 questions each at most; the recommended option first; "Other" is always there):
+3. **Ask, in a few AskUserQuestion calls** (4 questions each at most; the recommended option first; "Other" is always there):
    - Call 1:
      - default autonomy: `approve` (recommended: HQ answers agents' questions and one-time local permissions; prompts, interrupts and new agents need you) / `full` (HQ also nudges and starts agents) / `brief` (report only);
      - retro day: Friday / Monday / Thursday;
@@ -36,6 +36,12 @@ Before registration, check for `~/.config/openhq/domain`. In a pinned home give 
      - GitHub: on (needs `gh` logged in: PR inbox, a daily read-only sweep of notifications and security alerts, idle-PR pings) / off;
      - advisor: no (recommended unless they use it) / yes, `opus`. Say what yes changes: `advisorModel` in `~/.claude/settings.json` plus the advisor rule imported from `~/.claude/CLAUDE.md`;
      - automations to keep on (`multiSelect: true`): morning brief, retro reminder, cleanup proposal, GitHub sweep. Auto-cleanup of idle terminals stays off unless they ask for it.
+   - The kind of each chosen project, in a call of its own (one question per project, up to 4 per call). First run `setup.py propose --path <path> [--path <path> ...]`: it guesses the kind from the files and names the rule packs. Put the guess first as recommended and say what each kind means:
+     - `code`: every pack (tests, pull requests, review, interface, research, limits, servers);
+     - `research`: core, communication, research;
+     - `design`: core, communication, design, research;
+     - `notes` or `personal`: core and communication only. Agents there are not asked for tests, commits or a pull request.
+     The safety rules (secrets, irreversible steps, money, sending in the owner's name) stay on for every kind. Single packs and rules: `references/rules.md` in the `openhq` skill.
    - Call 3, only when `check` found at least one optional tool. Two `multiSelect: true` questions, each listing only the tools found (skip a question with none). Every chosen tool imports `@~/.claude/openhq/<rule>` from `~/.claude/CLAUDE.md`:
      - history tools: deja (recommended: HQ's recall shows what recent sessions concluded, and agents search past sessions before they re-decide; `deja.md`) / Hindsight `hs` (only if they already run a Hindsight server and its rebuild; `hindsight.md`; say that `hs ask` makes LLM calls and that the index is only as fresh as its last rebuild);
      - work tools: browser QA (recommended: agents check UI changes in Orca's browser; `browser-qa.md`) / Firecrawl (fallback for web pages; a paid API with credits; `firecrawl.md`) / context-mode (large tool output stays out of the context; `context-mode.md`).
@@ -48,7 +54,8 @@ Before registration, check for `~/.config/openhq/domain`. In a pinned home give 
 4. **Write the answers** to `~/.config/openhq/answers.toml` in the format of `answers.example.toml`:
    - `[owner]` language, retro_day, retro_time;
    - `[defaults]` autonomy;
-   - one `[[projects]]` per repo, with `name` = Orca's repo name, `path`, and `autonomy` (the default unless they said otherwise);
+   - one `[[projects]]` per repo, with `name` = Orca's repo name, `path`, `kind`, and `autonomy` (the default unless they said otherwise); `packs`, `rules_off` and `rules_on` only when they asked for them;
+   - `[rules]` packs_off, off, on: only when they want a pack or a rule off everywhere;
    - `[github]` enabled;
    - `[advisor]` enable, model;
    - `[integrations]` deja, hindsight, firecrawl, context_mode, browser_qa: only the tools asked about in call 3 (a missing key keeps HQ's default: deja and Hindsight are used when their command is on PATH);
@@ -60,7 +67,7 @@ Before registration, check for `~/.config/openhq/domain`. In a pinned home give 
    1. Run `setup.py apply --answers ~/.config/openhq/answers.toml --dry-run` and show its lines.
    2. When an advisor, `cleanupPeriodDays`, git-guard, task hook or `CLAUDE.md` import line is there, quote it on its own: it changes the owner's global Claude settings.
    3. Ask "Apply these changes?" (Apply / Change something / Cancel). Only on Apply, run the same command without `--dry-run`.
-   4. Report the lines it printed, one per line.
+   4. Report the lines it printed, one per line. A `! rules:` line says that a switch had no effect, for example on a safety rule: pass it on.
 
 6. **Finish.** Tell the owner, in their language:
    - HQ lives in the HQ home folder (`setup.py show` prints it). Open it in Orca and start Claude Code there: the first screen is HQ's briefing;
@@ -71,7 +78,7 @@ Before registration, check for `~/.config/openhq/domain`. In a pinned home give 
 ## Add one project later
 
 "Add <repo> to HQ":
-1. `setup.py add-project --path <repo path> [--name <Orca repo name>] [--autonomy approve|full|brief] [--merge-own] --dry-run`;
+1. `setup.py add-project --path <repo path> [--name <Orca repo name>] [--kind code|research|design|notes|personal] [--autonomy approve|full|brief] [--merge-own] --dry-run`; get the kind from `setup.py propose --path <repo path>` and confirm it with the owner;
 2. show the lines, ask, then run it without `--dry-run`.
 
 It adds `[repo.<name>]` to `policy.toml`, adds the repo to the retro's `projects` domain, and runs `orca repo add` unless `--no-register`. `merge_own` lets that repo's own agent merge and ship its green PRs. Say so before you set it.
