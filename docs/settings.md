@@ -9,7 +9,7 @@ See [Quick start](../README.md) and [Domains](domains.md) for a private installa
 | `~/.claude/skills/openhq/` | the engine (`scripts/hq.py`, a thin launcher of `scripts/hq_core.py`; standard library only), skill, references (tests stay in the kit checkout) | replaced; your edits are backed up first |
 | `~/.claude/skills/openhq-retro/` | the weekly retro skill, `scripts/scope.py` (transcript stats), `scripts/lost.py` (report lines never routed), report template | same |
 | `~/.claude/skills/openhq-setup/` | the wizard skill and `scripts/setup.py` | same |
-| `~/.claude/openhq/` | permission deny lists for started agents, scouts and the sweep; the lead brief; the rules `advisor.md`, `deja.md`, `hindsight.md`; `hindsight/` (the `hs` client and an optional rebuild job, inactive until you turn them on) | the deny lists are replaced; the brief is yours |
+| `~/.claude/openhq/` | permission deny lists for started agents, scouts and the sweep; the lead brief; the rules `advisor.md`, `deja.md`, `hindsight.md`; `server-watch/` ([server alarms](server-alarms.md), inactive until you copy it to a server); `hindsight/` (the `hs` client and an optional rebuild job, inactive until you turn them on) | the deny lists are replaced; the brief is yours |
 | `~/.claude/hooks/hq-domain.sh` | Checks scoped file tools in private installations | replaced |
 | `~/.claude/hooks/hq-memory-guard.sh` | PostToolUse hook: reminds to update `runbooks.md`, lints memory files | replaced |
 | `~/.claude/hooks/hq-send-guard.sh` | PreToolUse hook: HQ never sends, posts, replies, comments or schedules through an MCP tool | replaced |

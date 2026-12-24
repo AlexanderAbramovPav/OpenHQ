@@ -161,5 +161,5 @@ Run `sh tests/sandbox.sh` for the full check. It uses a temporary home, fake wor
 ### Further reading
 
 - [Rule packs](skills/openhq/references/rules.md) · [Policy template](templates/home/policy.toml) · [Memory](docs/memory.md)
-- [Scheduling](docs/scheduling.md) · [Backups](docs/backup.md) · [Optional integrations](docs/integrations.md)
+- [Scheduling](docs/scheduling.md) · [Server alarms](docs/server-alarms.md) · [Backups](docs/backup.md) · [Optional integrations](docs/integrations.md)
 - [Architecture](docs/architecture.md) · [Adapters](docs/adapters.md) · [Porting to another host](docs/architecture.md#porting-to-another-host) · [Changelog](CHANGELOG.md)

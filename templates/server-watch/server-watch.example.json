@@ -1,0 +1,12 @@
+{
+  "name": "server-a",
+  "fails": 3,
+  "checks": [
+    {"name": "server-b", "tcp": ["b.example.com:443", "b.example.com:22"]},
+    {"name": "shop", "http": "https://shop.example.com/health", "contains": "ok", "needs": "server-b",
+     "means": "Customers cannot order."},
+    {"name": "own disk", "disk": "/", "max_percent": 90}
+  ],
+  "own_network": ["one.one.one.one:443"],
+  "send": {"webhook_file": "/etc/server-watch/webhook-url", "field": "text"}
+}

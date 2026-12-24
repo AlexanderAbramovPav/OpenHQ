@@ -161,5 +161,5 @@ python3 skills/openhq/scripts/plan_queue.py < templates/queue.example.toml
 ### Что ещё почитать
 
 - [Наборы правил](skills/openhq/references/rules.md) · [Шаблон настроек](templates/home/policy.toml) · [Память](docs/memory.md)
-- [Расписание](docs/scheduling.md) · [Резервные копии](docs/backup.md) · [Дополнительные интеграции](docs/integrations.md)
+- [Расписание](docs/scheduling.md) · [Оповещения с серверов](docs/server-alarms.md) · [Резервные копии](docs/backup.md) · [Дополнительные интеграции](docs/integrations.md)
 - [Архитектура](docs/architecture.md) · [Адаптеры](docs/adapters.md) · [Перенос в другую среду](docs/architecture.md#porting-to-another-host) · [История изменений](CHANGELOG.md)
