@@ -249,7 +249,7 @@ PRIORITY = {"result_undelivered": 1, "needs_input": 1, "ci_failed": 1, "changes_
             "source_blind": 1, "scheduled": 1, "schedule_result": 1, "peer_silent": 2, "release_risk": 2, "pr_comment": 2, "auto_cleanup": 3, "task_paused": 2, "schedule_paused": 1,
             "stale_live": 3, "forgotten": 3, "pr_merged": 3, "cleanup_candidate": 3, "cleanup_backlog": 3, "rule_suggestion": 3, "pr_bot_review": 2,
             "project_needs_owner": 1, "project_claim_mismatch": 2, "project_status_invalid": 2, "project_stale": 3,
-            "rule_verdict_due": 3, "usage_limit": 1, "unhandled": 2, "retro_due": 2,
+            "rule_verdict_due": 3, "usage_limit": 1, "login_wall": 1, "unhandled": 2, "retro_due": 2,
             "start_failed": 1, "landed_off_branch": 2, "disk_low": 2, "model_mismatch": 2,
             "orca_restart_orphans": 1, "task_stalled": 1}
 KIND_ORDER = list(PRIORITY)
@@ -264,7 +264,7 @@ LABEL = {"result_undelivered": "RESULT NOT DELIVERED", "disk_low": "DISK LOW", "
          "pr_bot_review": "BOT REVIEW", "scheduled": "SCHEDULED", "schedule_result": "SCHEDULE RESULT", "project_needs_owner": "PROJECT NEEDS YOU",
          "project_claim_mismatch": "CLAIM MISMATCH", "project_status_invalid": "STATUS CARD INVALID",
          "project_stale": "PROJECT STALE", "rule_verdict_due": "RULE VERDICT DUE",
-         "usage_limit": "USAGE LIMIT", "unhandled": "UNHANDLED", "retro_due": "RETRO DUE",
+         "usage_limit": "USAGE LIMIT", "login_wall": "LOGIN FILLS UP", "unhandled": "UNHANDLED", "retro_due": "RETRO DUE",
          "start_failed": "START FAILED", "landed_off_branch": "LANDED OFF THE DEPLOY BRANCH",
          "model_mismatch": "MODEL MISMATCH", "orca_restart_orphans": "ORCA RESTART: AGENTS OUTSIDE ORCA",
          "task_stalled": "TASK STALLED"}
@@ -4805,6 +4805,11 @@ def collect(src, *, with_pr=True, with_git=True, with_inbox=True, state=None, po
         why = batch.get("error") or f"Queue {ids} · {target} · {batch['status']}. Check queue list and dispatch once."
         add("scheduled", {"worktreeId": "queue:" + ids, "displayName": "Queue", "repo": batch.get("repo")},
             why, key=f"queue:{ids}:{target}", evidence=batch, pierces_quiet=batch.get("priority") == "P1")
+    for login, rows in (state.get("usage_readings") or {}).items():
+        if hq_ops.wall_near(w_ := hq_ops.wall(rows, now_ms())):
+            add("login_wall", {"worktreeId": "login:" + login, "displayName": f"Login {login}", "repo": None},
+                hq_ops.wall_text(login, w_) + ". Start nothing new on it; let running agents reach a safe point",
+                key=f"login_wall:{login}:{round(w_['reset'] / 600_000)}", evidence=w_)  # once per window
     for rid, v in state.get("measurements", {}).items():
         if v["verdict"] == "hurt" and not hq_ops.paused(state, now_ms()):
             add("rule_verdict_due", {"worktreeId": "measure:" + rid, "displayName": rid, "repo": None},
@@ -5479,7 +5484,11 @@ def housekeeping(now=None):
     """Run on a live poll or snapshot. Serialize decisions and verdicts with HQ's ordinary state writes."""
     now = now or now_ms()
     policy = load_policy()
+    logins = ["default", *(k for k in ((policy.get("monitor") or {}).get("login_files") or {}) if k != "default")]
+    samples = {name: login_sample(name) for name in logins}
     with locked_state() as st:
+        for name, sample in samples.items():
+            hq_ops.note_reading(st, name, sample, now)
         hq_ops.pause_relays(st, now)
         if hq_ops.paused(st, now):
             return
@@ -9384,6 +9393,7 @@ def cmd_start(args):
                              ensure_ascii=False))
             sys.exit(2)
         start_warns = [w_ for w_ in (start_dup_warning(st, args.title, repo, now_ms()),
+                                     start_login_warning(st, account, now_ms()),
                                      start_deliver_warning(repo, args.deliver, code_on),
                                      start_name_warning(args.name, args.title, repo)) if w_]
         tid = f"T{next_id(st, 'task_seq')}"
@@ -9557,6 +9567,16 @@ def cmd_start(args):
     print(json.dumps({**result, "handle": t.get("handle"), **({"warnings": start_warns} if start_warns else {})},
                      ensure_ascii=False, indent=1))
     sys.exit(0 if result.get("ok") else 1)
+
+
+def start_login_warning(state: dict, account: str | None, now: int) -> str | None:
+    """Rule look-ahead: the login of this start would be nearly full at its reset. A warning, never a refusal."""
+    login = account or "default"
+    w = hq_ops.wall((state.get("usage_readings") or {}).get(login), now)
+    if not w or (w["at_reset"] < hq_ops.WALL_START_PCT and not hq_ops.wall_near(w)) \
+            or not hq_rules.on(project_rules(None), "look-ahead"):
+        return None
+    return f"login-forecast: {hq_ops.wall_text(login, w)}. Queue work that can wait until the reset"
 
 
 def start_deliver_warning(repo: str | None, deliver: str | None, code_on: bool) -> str | None:
@@ -14030,7 +14050,7 @@ def cmd_mirror(args):
     by_ws: dict[str, dict] = {}
     for it in snap["attention"]:
         if it["worktree_id"].startswith(("pr:", "tracker:", "followup:", "source:", "release:", "rules:",
-                                         "cleanup:", "hq:", "auto:", "sched:", "project:")):
+                                         "cleanup:", "hq:", "auto:", "sched:", "project:", "queue:", "measure:", "login:")):
             continue  # a PR with no worktree or a tracker task has no Orca card to mark
         if it["priority"] <= 2 and it["kind"] not in ("finished_unseen", "task_done", "task_paused"):  # briefing only
             cur = by_ws.get(it["worktree_id"])

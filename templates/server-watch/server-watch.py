@@ -152,6 +152,7 @@ def main(argv=None):
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
+    state = state if isinstance(state, dict) else {}
 
     def save():
         os.makedirs(os.path.dirname(a.state) or ".", exist_ok=True)

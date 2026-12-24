@@ -12,6 +12,8 @@ Rules
 - Gates follow the packs: without the code pack a task needs no `--deliver`, its brief asks for no tests or pull request, and the git guard refuses nothing there.
 
 Ported from daily use
+- Limit forecast: HQ measures how fast each login uses its five-hour limit. It warns once per window when the limit would be reached within two hours and before the reset, and `start` warns before it puts new work there. It needs the usage file of your status line. It moves no agent by itself.
+- Server alarms: a small script that runs on your servers, checks other servers, sites and disks, and sends one message when something breaks and one when it works again. See [docs/server-alarms.md](docs/server-alarms.md).
 - Review by the size of the change: `review_path` in policy.toml says how a repository's agent reviews before it merges.
 - One question per decision: `decision open` points out several questions in one decision, or options without numbers.
 - Readable names: `start` warns when a new workspace is named with a number or a placeholder.

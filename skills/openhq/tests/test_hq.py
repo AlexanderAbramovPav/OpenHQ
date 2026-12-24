@@ -5422,7 +5422,7 @@ class SkillDocGuard(unittest.TestCase):
     def test_priority_and_label_cover_the_same_kinds(self):
         self.assertEqual(set(hq.PRIORITY), set(hq.LABEL))
 
-    ROUTING_MD_ONLY = {"schedule_result", "rule_verdict_due", "usage_limit", "task_paused", "schedule_paused",
+    ROUTING_MD_ONLY = {"schedule_result", "rule_verdict_due", "usage_limit", "login_wall", "task_paused", "schedule_paused",
                        "open_threads", "unhandled", "start_failed", "landed_off_branch",
                        "peer_silent", "result_undelivered", "model_mismatch", "orca_restart_orphans",
                        "task_stalled"}  # SKILL.md has a byte budget; these kinds have their rows in routing.md

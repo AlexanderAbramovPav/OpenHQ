@@ -333,11 +333,11 @@ class StartDeliver(test_hq.StartBase):
 class SmallPorts(Base):
     def test_an_unreadable_workspace_name_is_warned_about(self):
         self.policy({"repo": {"quiet": {"rules_off": ["readable-names"]}}})
-        for name in ("T123", "wt2", "tmp", "123", "task-7", "me/wt-3"):
+        for name in ("T5", "wt2", "tmp", "123", "task-7", "me/wt-3"):
             self.assertIn("unreadable-name", hq.start_name_warning(name, "Fix the login page", "web") or "", name)
         for name in ("login-retry", "me/fix-login", "ipv6-support", "v2-api", None):
             self.assertIsNone(hq.start_name_warning(name, "x", "web"), name)
-        self.assertIsNone(hq.start_name_warning("T123", "x", "quiet"))
+        self.assertIsNone(hq.start_name_warning("T5", "x", "quiet"))
 
     def test_one_question_per_decision_is_a_hint(self):
         self.assertIn("2 questions", hq.question_hint("Ship it today?", "And who tells the client?"))
@@ -360,6 +360,70 @@ class SmallPorts(Base):
         self.assertNotIn("review your own diff once", hq.merge_own_text("web"))
         self.assertIn("review your own diff once", hq.merge_own_text("api"))
         self.assertTrue(hq.policy_problems({"repo": {"web": {"review_path": 5}}}))
+
+
+class LoginForecast(Base):
+    MIN = 60_000
+
+    def rows(self, *points, reset_in=160):
+        """(minutes ago, percent) -> readings as housekeeping stores them."""
+        now = test_hq.NOW
+        return [[now - m * self.MIN, float(p), now + reset_in * self.MIN] for m, p in points]
+
+    def test_a_fast_login_hits_the_wall_before_its_reset(self):
+        w = hq.hq_ops.wall(self.rows((30, 40), (15, 55), (0, 70)), test_hq.NOW)
+        self.assertEqual((w["used"], w["pace"], w["wall_min"], w["at_reset"]), (70, 60.0, 30, 230))
+        self.assertTrue(hq.hq_ops.wall_near(w))
+
+    def test_no_alarm_when_the_reset_comes_first_or_the_wall_is_far(self):
+        for rows in (self.rows((30, 40), (0, 70), reset_in=20), self.rows((30, 20), (0, 25), reset_in=280),
+                     self.rows((30, 50), (0, 50))):
+            self.assertFalse(hq.hq_ops.wall_near(hq.hq_ops.wall(rows, test_hq.NOW)))
+
+    def test_an_unknown_pace_says_nothing(self):
+        now = test_hq.NOW
+        old_window = [[now - 30 * self.MIN, 90.0, now - 5 * self.MIN], [now, 3.0, now + 295 * self.MIN]]
+        for rows in (None, [], self.rows((0, 90)), self.rows((5, 60), (0, 90)), self.rows((80, 40), (45, 90)), old_window,
+                     [[now - 30 * self.MIN, 40.0, None], [now, 90.0, None]]):
+            self.assertIsNone(hq.hq_ops.wall(rows, now), rows)
+
+    def test_readings_are_kept_apart_and_short(self):
+        st, now = {}, test_hq.NOW
+        for m in range(200, -1, -1):
+            hq.hq_ops.note_reading(st, "default", {"five": 10, "sample": (now - m * self.MIN) * 1_000_000,
+                                                   "five_reset": "2030-01-01T00:00:00Z"}, now - m * self.MIN)
+        rows = st["usage_readings"]["default"]
+        self.assertLessEqual(len(rows), 46)
+        self.assertEqual(rows[-1][2], 1893456000000)
+        self.assertFalse(hq.hq_ops.note_reading(st, "x", None, now))
+
+    def test_start_warns_and_the_rule_switches_it_off(self):
+        st = {"usage_readings": {"default": self.rows((30, 40), (0, 70))}}
+        self.policy({})
+        self.assertIn("full in about 30 min", hq.start_login_warning(st, "default", test_hq.NOW))
+        self.assertIsNone(hq.start_login_warning(st, "second", test_hq.NOW))
+        with mock.patch.object(hq, "load_policy", return_value={"rules": {"off": ["look-ahead"]}}):
+            self.assertIsNone(hq.start_login_warning(st, "default", test_hq.NOW))
+
+    def test_the_snapshot_raises_it_once_per_window(self):
+        hq._clock["now"] = test_hq.NOW
+        self.addCleanup(hq._clock.update, {"now": None})
+        state = {"usage_readings": {"default": self.rows((30, 40), (0, 70)), "second": self.rows((30, 40), (0, 41))}}
+        with mock.patch.object(hq, "load_policy", return_value={}):
+            snap = hq.collect(test_hq.Fixture(test_hq.FIXTURE), with_pr=False, state=state)
+        items = [i for i in snap["attention"] if i["kind"] == "login_wall"]
+        self.assertEqual([i["worktree_id"] for i in items], ["login:default"])
+
+    def test_a_reset_time_that_wobbles_by_a_second_is_the_same_window(self):
+        hq._clock["now"] = test_hq.NOW
+        self.addCleanup(hq._clock.update, {"now": None})
+        full_hour, keys = (test_hq.NOW // 3_600_000 + 3) * 3_600_000, set()
+        for reset in (full_hour - 1000, full_hour, full_hour + 1000):
+            rows = [[test_hq.NOW - 30 * self.MIN, 40.0, reset], [test_hq.NOW, 80.0, reset]]
+            with mock.patch.object(hq, "load_policy", return_value={}):
+                snap = hq.collect(test_hq.Fixture(test_hq.FIXTURE), with_pr=False, state={"usage_readings": {"default": rows}})
+            keys |= {i["key"] for i in snap["attention"] if i["kind"] == "login_wall"}
+        self.assertEqual(len(keys), 1)
 
 
 if __name__ == "__main__":

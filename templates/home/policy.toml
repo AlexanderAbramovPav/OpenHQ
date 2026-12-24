@@ -181,6 +181,8 @@ enabled = false
 # hosts = ["app.example.com"]    # TLS certificates that must not expire
 # domains = ["example.com"]      # domain registrations that must not expire
 # usage_file = "~/.claude/usage.json"   # a JSON your status line writes with the weekly limit % (a fact, not a gate)
+#                                # with its five_hour block HQ also warns before that limit stops your agents
+# login_files = { second = "~/.claude-second/usage.json" }   # the same file of each further login
 
 [queue]
 # routes_file = "~/openhq/routes.toml"  # copy templates/queue.example.toml and supply local usage readings
