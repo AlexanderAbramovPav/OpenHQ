@@ -24,12 +24,13 @@ case "\$1 \$2" in
 esac
 SH
 chmod +x "$SB/bin/orca"
-# fake optional tools: `deja`, `hs`, `firecrawl`, `context-mode` (the fake `orca` makes browser QA detectable): the wizard detects them; recall reads `deja recap --json`
+# fake optional tools: `deja`, `hs`, `firecrawl`, `context-mode` (the fake `orca` makes browser QA detectable): the wizard detects them; recall reads `deja last` and `deja show`
 cat > "$SB/bin/deja" <<'SH'
 #!/bin/sh
 case "$1" in
   --version) echo "deja 0.0.0-sandbox" ;;
-  recap) echo '{"sessions":[{"harness":"claude","id":"sb-1","project":"openhq","when":"2026-11-06T09:00:00Z","title":"t","lines":["Sandbox recap line."]}]}' ;;
+  last) echo '{"sessions":[{"harness":"claude","id":"sb-1","project":"openhq","updated":"2026-11-06T09:00:00Z","title":"t"}]}' ;;
+  show) echo '{"window":{"total":1},"session":{"messages":[{"role":"assistant","text":"Sandbox recap line: the retro moved to Monday."}]}}' ;;
   *) echo "deja stub: $*" ;;
 esac
 SH
@@ -157,7 +158,7 @@ export OPENHQ_DRY_RUN=1
 (cd "$SB/openhq" && "$py" "$hq" snapshot --format brief --no-pr --no-inbox | head -15)
 (cd "$SB/openhq" && "$py" "$hq" snapshot --format cycle --no-pr --no-inbox | head -8)
 (cd "$SB/openhq" && "$py" "$hq" recall | head -12)
-(cd "$SB/openhq" && "$py" "$hq" recall) | grep -q "Sandbox recap line." || fail "recall has no deja block from the stub"
+(cd "$SB/openhq" && "$py" "$hq" recall) | grep -q "Sandbox recap line: the retro moved to Monday." || fail "recall has no deja block from the stub"
 echo "recall: deja block from the stub"
 "$py" "$SB/.claude/openhq/hindsight/rebuild.py" --dry-run | head -2
 "$SB/.claude/openhq/hindsight/hs" status >/dev/null 2>&1 && fail "hs status said up with no server" || echo "kit hs: exit 3 with no server (expected)"

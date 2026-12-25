@@ -1777,18 +1777,6 @@ class TimelineTest(TempState):
         self.assertEqual(hq.read_timeline(1)[0]["text"], "ProxyCo without geo: not needed")  # older one cut off
         hq._clock["now"] = None
 
-    def test_deja_recap_keeps_hq_main_sessions_and_skips_when_slow(self):
-        out = json.dumps({"sessions": [
-            {"id": "f07340c1-aaaa", "project": "dev/openhq", "when": "2026-10-20T15:00:00Z",
-             "lines": ["Enabled idle compaction at 700k."]},
-            {"id": "a3079bed813ec7ab4", "project": "dev/openhq", "when": "2026-10-20T15:30:00Z",
-             "lines": ["fork chatter"]},
-            {"id": "b1-x", "project": "web-app/ondine", "when": "2026-10-20T15:10:00Z", "lines": ["other"]}]})
-        with mock.patch.object(hq, "run", return_value=(0, "deja: re-reading\n" + out, "")):
-            self.assertEqual(hq.deja_recap(), ["- 10-20 15:00Z Enabled idle compaction at 700k."])
-        with mock.patch.object(hq, "run", return_value=(124, "", "timeout after 5s: deja recap")):
-            self.assertEqual(hq.deja_recap(), ["- deja skipped: timeout after 5s: deja recap"])
-
     def test_integrations_policy_switches_detected_tools_off(self):
         import tempfile
         f = Path(tempfile.mkdtemp()) / "policy.toml"

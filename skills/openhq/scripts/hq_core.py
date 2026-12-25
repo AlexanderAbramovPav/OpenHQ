@@ -117,6 +117,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+import deja_sessions
 import hq_domain
 import hq_ops
 import hq_rules
@@ -13168,13 +13169,25 @@ def check_advisor_setting(ctx: dict) -> tuple[list[dict], dict]:
                     f"advisor setting: {text}", once=True)], {"gaps": 1, "want": want}
 
 
+def check_deja(ctx: dict) -> tuple[list[dict], dict]:
+    """A deja update can remove a command that OpenHQ runs or tells agents to run. Silent without deja, and with
+    `[integrations] deja = false`."""
+    if integration_on("deja"):
+        line = deja_sessions.check()
+    elif (load_policy().get("integrations") or {}).get("deja") is True:
+        line = "policy.toml has `[integrations] deja = true`, but the command `deja` is not on PATH"
+    else:
+        return [], {}
+    return ([finding("deja", "insight", "deja:commands", line)] if line else []), {"line": line}
+
+
 MONITOR_FUNCS = {"launchd": check_launchd, "keepalive": check_keepalive, "job_logs": check_job_logs,
                  "dependabot": check_dependabot, "actions_spend": check_actions_spend, "ghas": check_ghas,
-                 "expiry": check_expiry, "usage": check_usage, "advisor_setting": check_advisor_setting,
+                 "expiry": check_expiry, "usage": check_usage, "advisor_setting": check_advisor_setting, "deja": check_deja,
                  "banned_patterns": check_banned_patterns, "memory_verify": check_memory_verify}
 MONITOR_WEEKLY = ["banned_patterns", "memory_verify"]  # the `weekly-drift` slot (Mon), not in the daily run
 MONITOR_DAILY = ["launchd", "keepalive", "job_logs", "dependabot", "actions_spend", "ghas", "expiry", "usage",
-                 "advisor_setting"]
+                 "advisor_setting", "deja"]
 MONITOR_SWITCHES = list(MONITOR_FUNCS) + ["rule_retro"]  # names `[monitor] off` / `monitor --off` accept
 
 
@@ -13814,31 +13827,31 @@ RECALL_MAX_BYTES = HOOK_MAX_CHARS  # `recall` output cap; bytes, so a non-Latin 
 RECALL_RULES_CHARS = 6_000  # of those, the rule list's share in a home without the rules hook
 FOLLOWUP_RECALL_D = 2      # recall lists follow-ups due within this many days; later ones by number only
 DEJA_MAX_CHARS = 2400  # ~600 tokens
+DEJA_SESSIONS = 40     # newest HQ sessions read for them
 
 
 def deja_recap(project_suffix: str | None = None) -> list[str]:
-    """What the HQ's own past sessions concluded in the last 2 days, from deja; one skip line when it is slow."""
-    try:
-        code, out, err = run(["deja", "recap", "--since", "2d", "--json", "--limit", "0"], timeout=DEJA_TIMEOUT_S)
-    except Exception as e:  # noqa: BLE001 - deja is optional
-        return [f"- deja skipped: {clip(str(e), 80)}"]
-    if code != 0 or "{" not in out:
-        return [f"- deja skipped: {clip(err or out or f'exit {code}', 80)}"]
-    try:
-        data = json.loads(out[out.index("{"):])
-    except json.JSONDecodeError:
-        return ["- deja skipped: unreadable output"]
+    """What the HQ's own past sessions concluded in the last 2 days (deja_sessions.py). DejaError when deja fails."""
+    want = project_suffix or HQ_REPO
+    data = deja_sessions.recap("2d", timeout=DEJA_TIMEOUT_S, cap=DEJA_SESSIONS, keep=lambda x: str(
+        x.get("project") or "").endswith(want) and "-" in str(x["id"]))  # no other project, no subagent (no uuid)
     lines, used = [], 0
-    for sess in sorted(data.get("sessions") or [], key=lambda x: x.get("when") or "", reverse=True):
-        if not str(sess.get("project") or "").endswith(project_suffix or HQ_REPO) or "-" not in str(sess.get("id")):
-            continue  # other projects, and subagent/fork transcripts (no uuid)
-        for ln in (sess.get("lines") or [])[:3]:
-            row = f"- {str(sess.get('when'))[5:16].replace('T', ' ')}Z {clip(' '.join(str(ln).split()), 220)}"
+    for sess in data["sessions"]:
+        for ln in sess["lines"]:
+            row = f"- {str(sess['when'])[5:16].replace('T', ' ')}Z {clip(' '.join(ln.split()), 220)}"
             if used + len(row) > DEJA_MAX_CHARS:
                 return lines + ["- …(capped)"]
             lines.append(row)
             used += len(row)
     return lines or ["- nothing from HQ sessions in the last 2 days"]
+
+
+def deja_recall_lines() -> list[str]:
+    """The deja block of recall. A failure is a heading, because the size cap cuts rows and keeps headings."""
+    try:
+        return ["## deja: what HQ sessions concluded (2 days)", *deja_recap()]
+    except Exception as e:  # noqa: BLE001 - deja is optional: recall goes on without it
+        return [f"## WARNING: no deja part in this recall: {clip(str(e), 200)}"]
 
 
 def cmd_recall(args):
@@ -14003,8 +14016,7 @@ def cmd_recall(args):
         out.append(f"- {len(ahead)} row(s) dated in the future hidden (latest {last}; e.g. "
                    f"{clip(ahead[-1].get('text'), 80)}): a test leak or a bad clock")
     if not getattr(args, "no_deja", False) and integration_on("deja"):  # optional: no line at all without deja
-        out.append("## deja: what HQ sessions concluded (2 days)")
-        out += deja_recap()
+        out += deja_recall_lines()
     out.append("Next: run the HQ cycle (`hq.py snapshot`) before answering anything that depends on current state.")
     if getattr(args, "full", False):
         return print("\n".join([*out, *([rules_here] if rules_here else [])]))
@@ -19616,7 +19628,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_rule_changes)
     s = sub.add_parser("recall")
     s.add_argument("--limit", type=int, default=6, help="how many recent log actions to show")
-    s.add_argument("--no-deja", action="store_true", help="skip the deja recap (it takes seconds)")
+    s.add_argument("--no-deja", action="store_true", help="skip the part from deja (it takes seconds)")
     s.add_argument("--full", action="store_true", help="every row: no cap for the hook")
     s.set_defaults(fn=cmd_recall)
     s = sub.add_parser("watch-mode")

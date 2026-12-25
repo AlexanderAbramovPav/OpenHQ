@@ -1,5 +1,16 @@
 # OpenHQ changelog
 
+## 0.6.1
+
+deja 0.26 removed `deja recap`, `deja wip` and other commands. With that version the session start of HQ and the Hindsight rebuild lost their part about past sessions.
+
+- OpenHQ reads past sessions itself now, with `deja last` and `deja show`. `deja_sessions.py recap` prints what each session concluded.
+- The daily monitor check `deja` names a deja command that OpenHQ needs and that is gone.
+- When deja fails, `recall` says so in a `## WARNING` line. The old line was the first one cut when space was short.
+- A Hindsight rebuild that had to skip deja no longer counts as complete for past sessions. The next good one reads the missed days too, up to 30.
+
+Run `./install.sh --update`. If you edited `~/.claude/openhq/deja.md`, take the new command lines from the `.kit-new` file next to it.
+
 ## 0.6.0
 
 Rules

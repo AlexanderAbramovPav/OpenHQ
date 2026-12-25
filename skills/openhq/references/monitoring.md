@@ -14,6 +14,7 @@
 | `expiry` (`[monitor] hosts`, `domains`) | a TLS certificate under 14 days, or a domain registration under 30 days: ACT once per expiry date; a renewal is an INSIGHT |
 | `usage` (`[monitor] usage_file`) | the weekly Claude limit % from a JSON file your status line writes (for example claude-hud's external usage file). A fact, never a gate: see the usage row in `routing.md` |
 | login forecast (`[monitor] usage_file`, `login_files`; runs with every poll, not with the daily checks) | a login whose five-hour limit is full within 2 hours and before its reset, at the pace of the last half hour: the `login_wall` item, once per window. `hq.py start` warns when the login would stand at 90 % or more at its reset. Needs `five_hour.used_percentage` and `resets_at` in the file; with fewer than two readings 10 minutes apart it says nothing |
+| `deja` (when deja is used) | a deja update removed or changed a command that OpenHQ runs or tells agents to run: INSIGHT with the command. By hand: `python3 ~/.claude/skills/openhq/scripts/deja_sessions.py check` |
 | `banned_patterns` | patterns the user banned (in hq.py `BANNED_PATTERNS`, plus the phrases of superseded rules) that drifted back into SKILL.md, references, the HQ memory dir, `~/.claude/*.md` or the HQ home policy; `references/self-learning.md` |
 | `memory_verify` | memory facts that name a file, a command or a LaunchAgent label that no longer exists, or have no `verified:` for 30 days |
 | `rule_retro` | Legacy rules without measurement dates go into the retro inputs. |
