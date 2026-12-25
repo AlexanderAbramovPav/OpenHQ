@@ -7,15 +7,15 @@
 - **Before you say "we never did X" or "X does not exist here".** Search first.
 - **Before you debug an error or rebuild something that may already exist.** `deja fix` and `deja how` show what ran last time.
 - **When the user says the work happened before** ("didn't we fix this?", "like last time").
-- **For a retro or a period** ("what did we do last week"): `deja recap`, then open the sessions it cites.
+- **For a retro or a period** ("what did we do last week"): the `recap` command below, then open the sessions it cites.
 
 ```bash
 deja "<keywords>"                  # ranked past sessions with snippets
 deja --since 30d "<keywords>"      # only the last 30 days
 deja show <session-id>             # read one session, message by message
-deja recap --since 7d              # what each session concluded, by project
-deja wip                           # what the last session in this directory was doing
 deja handoff <session-id>          # a brief to continue a dead or compacted session
+deja handoff                       # the same for this project's last session: what it was doing
+python3 ~/.claude/skills/openhq/scripts/deja_sessions.py recap --since 7d   # what each session concluded, by project
 ```
 
 ## How to read what it returns

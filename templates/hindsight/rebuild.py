@@ -3,7 +3,7 @@
 
   rebuild.py               build the corpus, send new and changed documents, delete removed memory files, wait
   rebuild.py --dry-run     build the corpus and print what it would send; no network, nothing written
-  rebuild.py --since 7d    deja recap window (default: days since the last `done` + 2, at most 30)
+  rebuild.py --since 7d    deja recap window (default: days since the last `done` with deja + 2, at most 30)
   rebuild.py --corpus F    also write the corpus as JSONL to F (to inspect it)
 
 Sources, read live, each document keyed by where it came from so an answer can be checked:
@@ -11,7 +11,7 @@ Sources, read live, each document keyed by where it came from so an answer can b
   decisions      HQ's ledger (state.json + its archive of closed ones)                     id: decision:<n>
   holds          HQ's standing constraints (state.json)                                    id: hold:H<n>
   timeline       HQ's notes, corrections, verdicts, past events (timeline.jsonl)          id: timeline:<id>
-  deja recaps    `deja recap --json` when deja is on PATH and `deja = true`                id: deja:<harness>:<id>
+  deja recaps    what past sessions concluded, when deja is on PATH and `deja = true`      id: deja:<harness>:<id>
 
 Only memory-file documents are ever deleted (when the file is gone). Decisions, holds, notes and older recaps stay.
 Every run appends to ~/.local/state/openhq/hindsight/rebuild.log; a full success ends with a `done` line, which
@@ -39,15 +39,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(os.path.realpath(__file__)).parent))
 import hindsight_common as hc  # noqa: E402
 
-# closed decisions move into an archive beside state.json: read them through openhq's hq_records (installed:
-# <claude dir>/skills/openhq/scripts beside <claude dir>/openhq/hindsight; in the kit checkout the same layout)
-# Loaded by file path: openhq's scripts/ never goes on sys.path (its module names would shadow ours).
-_spec = importlib.util.spec_from_file_location(
-    "hq_records", Path(os.path.realpath(__file__)).parents[2] / "skills" / "openhq" / "scripts" / "hq_records.py")
-hq_records = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(hq_records)
+# The other parts of the kit are loaded by file path: openhq's scripts/ never goes on sys.path (its module names would
+# shadow ours). Installed: <claude dir>/skills/openhq/scripts beside <claude dir>/openhq/hindsight; the kit has the same layout.
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(
+        name, Path(os.path.realpath(__file__)).parents[2] / "skills" / "openhq" / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# closed decisions move into an archive beside state.json: read them through openhq's hq_records
+hq_records = _load("hq_records")
+deja_sessions = _load("deja_sessions")
 
 BATCH = 10
+DEJA_CAP = 2000  # newest sessions read per run; the rest is counted in the log as `deja not read`
 NOTE_KINDS = {"note", "correction", "verdict", "past", "hold"}
 
 
@@ -127,44 +134,45 @@ def corpus(cfg: dict, since: str) -> tuple[list[dict], dict]:
     recaps = []
     if cfg.get("deja", True) and shutil.which("deja"):
         try:
-            recaps = deja_recaps(since)
-        except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:  # the other sources still count
+            recaps, left = deja_recaps(since, cfg.get("deja_projects") or [])
+            if left:
+                counts["deja not read"] = left
+        except (RuntimeError, ValueError, OSError) as e:  # the other sources still count
             print(f"rebuild: deja recaps skipped ({e})", file=sys.stderr)
             counts["deja skipped"] = 1
     for s in recaps:
-        p = str(s.get("project") or "")
-        if cfg.get("deja_projects") and not any(x in p for x in cfg["deja_projects"]):
-            continue
-        if not s.get("lines"):
-            continue
-        content = (f"Session {s.get('harness')}:{s.get('id')} project={p} when={s.get('when')} "
-                   f"title={s.get('title')}\n" + "\n".join(f"- {ln}" for ln in s["lines"]))
-        add("deja", {"document_id": f"deja:{s.get('harness')}:{s.get('id')}", "content": content,
-                     "timestamp": s.get("when"), "context": "deja recap of a past agent session"})
+        content = (f"Session {s['harness']}:{s['id']} project={s['project']} when={s['when']} "
+                   f"title={s['title']}\n" + "\n".join(f"- {ln}" for ln in s["lines"]))
+        add("deja", {"document_id": f"deja:{s['harness']}:{s['id']}", "content": content,
+                     "timestamp": s["when"], "context": "deja recap of a past agent session"})
     return docs, counts
 
 
-def deja_recaps(since: str) -> list[dict]:
-    r = subprocess.run(["deja", "recap", "--since", since, "--limit", "0", "--json"], capture_output=True, text=True,
-                       timeout=120)
-    if r.returncode != 0:
-        raise RuntimeError(f"deja recap failed: {(r.stderr or r.stdout).strip()[:200]}")
-    out = r.stdout
-    out = out[out.find("{"):] if "{" in out else "{}"  # deja may print a progress line before the JSON
-    return json.loads(out).get("sessions") or []
+def deja_recaps(since: str, projects: list[str]) -> tuple[list[dict], int]:
+    """The sessions that concluded something, and how many were not read."""
+    res = deja_sessions.recap(since, cap=DEJA_CAP, refresh=True, keep=lambda s: not projects or any(
+        x in str(s.get("project") or "") for x in projects))
+    for w in res["warnings"]:
+        print(f"rebuild: {w}", file=sys.stderr)
+    return res["sessions"], res["in_window"] - res["read"] + res["unread"]
 
 
 def default_since() -> str:
-    """Days since the last `done` + 2 (overlap), at most 30; 30 on the first run."""
+    """Days since the last `done` + 2 (overlap), at most 30; 30 on the first run. A run that had to skip deja does not
+    count: the next good one goes back over its days."""
     try:
-        done = [ln[:10] for ln in (hc.HS_STATE / "rebuild.log").read_text().splitlines()
-                if re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d done", ln.strip())]
+        lines = (hc.HS_STATE / "rebuild.log").read_text().splitlines()
     except OSError:
-        done = []
+        lines = []
+    done, skipped = None, False
+    for ln in lines:
+        if " start: " in ln:
+            skipped = "deja skipped" in ln
+        elif not skipped and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d done", ln.strip()):
+            done = ln.strip()[:10]
     if not done:
         return "30d"
-    days = (datetime.date.today() - datetime.date.fromisoformat(done[-1])).days
-    return f"{min(30, days + 2)}d"
+    return f"{min(30, (datetime.date.today() - datetime.date.fromisoformat(done)).days + 2)}d"
 
 
 def sha(text: str) -> str:

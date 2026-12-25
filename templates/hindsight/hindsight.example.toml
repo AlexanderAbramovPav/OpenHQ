@@ -8,7 +8,7 @@ bank = "openhq"                # in a pinned install use its exact domain name o
 # ~/.claude/projects/<project path with every / and . as ->/memory
 memory_dirs = []
 
-deja = true                     # add `deja recap` summaries of past sessions (skipped when deja is not on PATH)
+deja = true                     # add what past sessions concluded (skipped when deja is not on PATH)
 deja_projects = []              # only recaps whose project contains one of these strings; empty = every project
 
 # How `hs start` / `hs stop` and the rebuild bring the server up and down. Run without a shell.

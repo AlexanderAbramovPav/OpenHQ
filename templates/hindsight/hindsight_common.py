@@ -5,7 +5,7 @@ Config: ~/.config/openhq/hindsight.toml (every key optional; `hindsight.example.
     api = "http://127.0.0.1:8888"     # the Hindsight API (upstream's default port)
     bank = "openhq"                  # pinned installations use a dedicated service and the domain name
     memory_dirs = []                  # extra Claude Code memory dirs; the HQ home's own memory dir is always in
-    deja = true                       # add `deja recap` session summaries to the corpus
+    deja = true                       # add what past sessions concluded (from deja) to the corpus
     deja_projects = []                # only recaps whose project contains one of these; empty = all
     start = ""                        # how `hs start` / `rebuild.py` bring the server up, e.g. "docker start hindsight"
     stop = ""                         # and stop it again, e.g. "docker stop hindsight"

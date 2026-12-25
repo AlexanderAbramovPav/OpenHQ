@@ -119,11 +119,15 @@ class Hindsight(unittest.TestCase):
         (self.cfg / "hindsight.toml").write_text(f'api = "{self.api}"\nbank = "test-bank"\n')
         bin_ = self.tmp / "bin"
         bin_.mkdir()
-        recap = {"sessions": [
-            {"harness": "claude", "id": "s-1", "project": "openhq", "when": "2026-11-06T09:00:00Z", "title": "retro",
-             "lines": ["Moved the retro to Monday."]},
-            {"harness": "codex", "id": "s-2", "project": "other", "when": "2026-11-06T10:00:00Z", "lines": []}]}
-        (bin_ / "deja").write_text(f"#!/bin/sh\necho 'deja: re-reading'\necho '{json.dumps(recap)}'\n")
+        last = {"sessions": [
+            {"harness": "claude", "id": "s-1", "project": "openhq", "updated": "2026-11-06T09:00:00Z", "title": "retro"},
+            {"harness": "codex", "id": "s-2", "project": "other", "updated": "2026-11-06T10:00:00Z", "title": "x"}]}
+        show = {s: json.dumps({"window": {"total": 1}, "session": {"messages": [{"role": "assistant", "text": t}]}})
+                for s, t in (("s-1", "Decided to move the weekly retro to Monday."), ("s-2", "ok"))}
+        (bin_ / "deja").write_text(f"""#!/bin/sh
+echo 'deja: re-reading' >&2
+case "$1 $2" in "last "*) echo '{json.dumps(last)}' ;; *s-1) echo '{show["s-1"]}' ;; *s-2) echo '{show["s-2"]}' ;; esac
+""")
         (bin_ / "deja").chmod(0o755)
         env = {"OPENHQ_CONFIG": str(self.cfg), "OPENHQ_STATE": str(self.state), "CLAUDE_CONFIG_DIR": str(self.claude),
                "PATH": f"{bin_}:{os.environ.get('PATH', '')}", "HS_POLL_S": "0", "HS_CONFIG": "", "HS_API": "", "HS_BANK": ""}
@@ -168,6 +172,21 @@ class Hindsight(unittest.TestCase):
         self.assertIn("corpus 5 documents (memory 1, decisions 1, holds 1, timeline 1, deja 1)", text)
         self.assertEqual(Stub.calls, [])  # dry run: no network
         self.assertFalse((self.state / "hindsight" / "rebuild.log").exists())
+
+    def test_sessions_left_unread_are_counted_in_the_log_line(self):
+        with mock.patch.object(self.rb, "deja_recaps", return_value=([], 7)), \
+                mock.patch.object(self.rb.shutil, "which", return_value="/x/deja"):
+            self.assertEqual(self.rb.corpus(self.rb.hc.load_config(), "7d")[1]["deja not read"], 7)
+
+    def test_a_run_without_deja_does_not_move_the_window(self):
+        (self.state / "hindsight").mkdir(exist_ok=True)
+        log, day = self.state / "hindsight" / "rebuild.log", self.rb.datetime.date.today()
+        old, new = day - self.rb.datetime.timedelta(days=5), day - self.rb.datetime.timedelta(days=1)
+        good = f"{old} 03:30:00 start: corpus 5 documents (deja 1); deja window 3d\n{old} 03:40:00 done\n"
+        log.write_text(good + f"{new} 03:30:00 start: corpus 4 documents (memory 1, deja skipped 1); deja window 3d\n{new} 03:40:00 done\n")
+        self.assertEqual(self.rb.default_since(), "7d")
+        log.write_text(good + f"{new} 03:30:00 start: corpus 5 documents (deja 1); deja window 3d\n{new} 03:40:00 done\n")
+        self.assertEqual(self.rb.default_since(), "3d")
 
     def test_a_superseded_decision_says_so_in_its_document(self):
         st = json.loads((self.state / "state.json").read_text())

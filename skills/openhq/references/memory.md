@@ -51,7 +51,7 @@ A worker that died, was compacted past its task, or whose pane is gone: start a 
 - the original brief `~/.local/state/openhq/briefs/T<n>.md` (the task contract and its `Done when`);
 - `hq.py dossier T<n>`: the decisions, holds and notes about it;
 - `git -C <worktree> log --oneline <base>..` and `git status`: what it already committed and left;
-- with deja installed, `deja wip` in that worktree (what the session was doing) and `deja handoff <id>` (a brief from the dead session). These are the session's own claims: check each against the commits and the system of record before you put it in the brief.
+- with deja installed, `deja handoff <id>` (a brief from the dead session), or `deja handoff` in that worktree (the brief of its last session). These are the session's own claims: check each against the commits and the system of record before you put it in the brief.
 
 Then `hq.py start --worktree-id <same worktree> … --task "Continue T<n>: <what is left>"` and close the old task `--outcome abandoned --note "restarted as T<m>"`.
 

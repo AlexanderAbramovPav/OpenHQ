@@ -20,7 +20,8 @@ The Claude Code advisor is a second, stronger model that you consult at decision
 
 **What HQ gets from it**
 
-- `hq.py recall` (the start of every HQ session) adds a block "what HQ sessions concluded (2 days)" from `deja recap`. The call has a 5 s timeout and the block is capped at about 600 tokens. When deja is slow, recall prints one "deja skipped" line.
+- `hq.py recall` (the start of every HQ session) adds a block "what HQ sessions concluded (2 days)" (`deja_sessions.py` reads them with `deja last` and `deja show`). It may take 5 s, and the block is capped at about 600 tokens. When deja is slow or fails, recall says so in one `## WARNING` line.
+- The daily monitor check `deja` tells you when a deja update removed a command that OpenHQ uses.
 - Agent briefs that HQ writes end with "before you re-decide anything that has history, check `deja "<keywords>"`".
 - The weekly retro can use it to find moments faster. It still opens the transcript that deja cites.
 - With the rule turned on (see below), every session knows when to search: before it says "we never did X", before it debugs a known error, and when you say the work happened before.
@@ -32,10 +33,10 @@ brew install deja-vu          # Homebrew formula "deja-vu". `brew install deja` 
 deja install --auto           # builds the first index and wires recall hooks and MCP into your agents
 deja --version
 deja doctor                   # self-check of the index and the wiring
-deja recap --since 2d --json --limit 0 | head -c 300   # the call HQ's recall makes
+python3 ~/.claude/skills/openhq/scripts/deja_sessions.py check   # does this version have what OpenHQ uses?
 ```
 
-The project README lists other ways to install it (an install script, `go install`, npm, Scoop and winget, a Claude Code plugin). Sources checked on 2026-11-07 (latest release v0.24.0).
+The project README lists other ways to install it (an install script, `go install`, npm, Scoop and winget, a Claude Code plugin). Sources checked on 2026-11-07. OpenHQ is tested with deja 0.26.3.
 
 **Cost.** No LLM calls. The index lives in a local cache. deja uses the network only for its own update and version checks (`DEJA_OFFLINE=1` turns them off) and for optional semantic search (`deja embed`), which needs an embedding endpoint that you configure. HQ does not use semantic search.
 
@@ -88,7 +89,7 @@ Sources checked on 2026-11-07 (latest release v1.2.0; the kit's client uses the 
 | HQ decisions (`state.json`) | `decision:<n>` |
 | HQ holds | `hold:H<n>` |
 | HQ timeline notes, corrections, verdicts, past events | `timeline:<id>` |
-| `deja recap` (when deja is on PATH and `deja = true`) | `deja:<harness>:<session>` |
+| what past sessions concluded (when deja is on PATH and `deja = true`) | `deja:<harness>:<session>` |
 
 - **What one run does.** It sends new and changed documents, then deletes the documents of memory files that are gone. Decisions, holds, notes and older recaps are never deleted. Then it waits until the server has processed everything, and writes `done` to `~/.local/state/openhq/hindsight/rebuild.log`. `hs` reads the index age from that line.
 - **Exit codes.** `0` done; `75` the API does not answer (try later); `1` error; `4` the deadline (85 min) passed with work still queued; `5` new failed operations on the server.
