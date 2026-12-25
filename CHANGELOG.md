@@ -23,6 +23,7 @@ Ported from daily use
 
 Fixed
 - Session-start output stays under the 10,000 characters that Claude Code passes on. A busy HQ home could go over that limit, and then only a 2,000-character preview arrived. `hq.py recall --full` prints every row.
+- `mirror` only marks workspaces that exist. A ready queue batch, a rule verdict or a full disk made it call Orca for a workspace that is not there.
 
 ### Upgrade from 0.5.0
 

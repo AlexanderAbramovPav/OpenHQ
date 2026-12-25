@@ -411,8 +411,30 @@ class LoginForecast(Base):
         state = {"usage_readings": {"default": self.rows((30, 40), (0, 70)), "second": self.rows((30, 40), (0, 41))}}
         with mock.patch.object(hq, "load_policy", return_value={}):
             snap = hq.collect(test_hq.Fixture(test_hq.FIXTURE), with_pr=False, state=state)
+            plain = hq.collect(test_hq.Fixture(test_hq.FIXTURE), with_pr=False, state={})
+        self.assertEqual([w["worktree_id"] for w in snap["workspaces"]], [w["worktree_id"] for w in plain["workspaces"]])
         items = [i for i in snap["attention"] if i["kind"] == "login_wall"]
         self.assertEqual([i["worktree_id"] for i in items], ["login:default"])
+        self.assertIn(" P1 Login default: LOGIN FILLS UP", hq.brief(snap))
+
+    def test_the_rule_switches_the_item_off_too(self):
+        hq._clock["now"] = test_hq.NOW
+        self.addCleanup(hq._clock.update, {"now": None})
+        with mock.patch.object(hq, "load_policy", return_value={"rules": {"off": ["look-ahead"]}}):
+            snap = hq.collect(test_hq.Fixture(test_hq.FIXTURE), with_pr=False,
+                              state={"usage_readings": {"default": self.rows((30, 40), (0, 70))}})
+        self.assertFalse([i for i in snap["attention"] if i["kind"] == "login_wall"])
+
+    def test_mirror_marks_only_workspaces_that_exist(self):
+        item = {"priority": 1, "why": "x", "workspace": "x", "repo": None}
+        snap = {"attention": [{**item, "kind": k, "worktree_id": w, "key": w} for k, w in (
+                    ("login_wall", "login:default"), ("scheduled", "queue:B1"), ("disk_low", "mac:disk"), ("needs_input", "w1"))],
+                "workspaces": [{"worktree_id": "w1", "comment": "", "path": "/x"}], "_updates": {}, "errors": []}
+        with mock.patch.object(hq, "collect", return_value=snap), mock.patch.object(hq, "LiveSource"), \
+                mock.patch.object(hq, "merge_updates"), \
+                mock.patch.object(hq, "run", return_value=(0, "", "")) as run:
+            self.cmd("mirror")
+        self.assertEqual([c.args[0][4] for c in run.call_args_list if "set" in c.args[0]], ["id:w1"])
 
     def test_a_reset_time_that_wobbles_by_a_second_is_the_same_window(self):
         hq._clock["now"] = test_hq.NOW

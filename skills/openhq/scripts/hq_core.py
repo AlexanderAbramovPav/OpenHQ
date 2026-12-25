@@ -4805,8 +4805,9 @@ def collect(src, *, with_pr=True, with_git=True, with_inbox=True, state=None, po
         why = batch.get("error") or f"Queue {ids} · {target} · {batch['status']}. Check queue list and dispatch once."
         add("scheduled", {"worktreeId": "queue:" + ids, "displayName": "Queue", "repo": batch.get("repo")},
             why, key=f"queue:{ids}:{target}", evidence=batch, pierces_quiet=batch.get("priority") == "P1")
-    for login, rows in (state.get("usage_readings") or {}).items():
-        if hq_ops.wall_near(w_ := hq_ops.wall(rows, now_ms())):
+    ahead = state.get("usage_readings") and hq_rules.on(project_rules(None), "look-ahead")
+    for login, readings in (state["usage_readings"] if ahead else {}).items():
+        if hq_ops.wall_near(w_ := hq_ops.wall(readings, now_ms())):
             add("login_wall", {"worktreeId": "login:" + login, "displayName": f"Login {login}", "repo": None},
                 hq_ops.wall_text(login, w_) + ". Start nothing new on it; let running agents reach a safe point",
                 key=f"login_wall:{login}:{round(w_['reset'] / 600_000)}", evidence=w_)  # once per window
@@ -5242,7 +5243,7 @@ def brief(snap: dict) -> str:
         kinds = " + ".join(dict.fromkeys(LABEL[i["kind"]] for i in items))
         whys = "; ".join(dict.fromkeys(i["why"] for i in items))
         dec = next((f" [decision {i['decision']}]" for i in items if i.get("decision")), "")
-        out.append(f"{star} P{top['priority']} {top['repo']}/{top['workspace']}: {kinds} — {whys}{dec}")
+        out.append(f"{star} P{top['priority']} {top['repo'] + '/' if top['repo'] else ''}{top['workspace']}: {kinds} — {whys}{dec}")
         out += [f"    {x}" for i in items for x in i.get("digest") or []]  # a result wake's report digest
     if digest:
         star = "★" if any(i["new"] for i in digest) else " "
@@ -14048,16 +14049,15 @@ def cmd_mirror(args):
     dry = args.dry_run or DRY_RUN
     snap = collect(LiveSource(), with_pr=False, state=load_state())
     by_ws: dict[str, dict] = {}
+    comments = {r["worktree_id"]: r["comment"] or "" for r in snap["workspaces"]}
     for it in snap["attention"]:
-        if it["worktree_id"].startswith(("pr:", "tracker:", "followup:", "source:", "release:", "rules:",
-                                         "cleanup:", "hq:", "auto:", "sched:", "project:", "queue:", "measure:", "login:")):
-            continue  # a PR with no worktree or a tracker task has no Orca card to mark
+        if it["worktree_id"] not in comments:
+            continue  # a PR with no worktree, a login, the queue, the disk: no Orca card to mark
         if it["priority"] <= 2 and it["kind"] not in ("finished_unseen", "task_done", "task_paused"):  # briefing only
             cur = by_ws.get(it["worktree_id"])
             rank = (it["priority"], KIND_ORDER.index(it["kind"]), it["key"])
             if cur is None or rank < (cur["priority"], KIND_ORDER.index(cur["kind"]), cur["key"]):
                 by_ws[it["worktree_id"]] = it
-    comments = {r["worktree_id"]: r["comment"] or "" for r in snap["workspaces"]}
     # the HQ home card (main checkout of openhq) carries the 'Waiting for you' list instead of a per-item comment
     home_wid = next((r["worktree_id"] for r in snap["workspaces"] if is_hq_home(r.get("path"))), None)
     by_ws.pop(home_wid, None)
