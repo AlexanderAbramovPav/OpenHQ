@@ -26,7 +26,7 @@ flowchart TD
 1. The owner asks for a regression test. HQ checks the repo card, matching holds, existing work and available capacity. It starts one worker with a checkable brief. A worktree and a terminal handle identify the run.
 2. The worker reports a local commit and its test command. The watcher correlates the result with the task and wakes HQ. For PR delivery, HQ also verifies the PR and checks. A failed source stays visible.
 3. HQ verifies evidence, routes each remaining step and closes the task. The reply names the result. The synchronous Stop hook checks delivery. The asynchronous Stop hook parks the watcher again.
-4. After compaction, the ledger restores open work. Active rules arrive in a separate SessionStart payload. A derived search hit always leads back to the original record.
+4. After compaction, the ledger restores open work. The rule packs and the active owner rules arrive in separate SessionStart payloads. A derived search hit always leads back to the original record.
 
 ## Where to make changes
 
@@ -34,6 +34,7 @@ flowchart TD
 |---|---|
 | Install, settings and upgrades | [installer](../installer/install.py), [setup wizard](../skills/openhq-setup/scripts/setup.py), [home template](../templates/home/) |
 | Identity of the private environment | [domain checks](../skills/openhq/scripts/hq_domain.py), [deployment guide](domains.md) |
+| Rule packs and switches | [catalogue](../skills/openhq/rules.toml) and [resolver](../skills/openhq/scripts/hq_rules.py). `task_brief` and `pack_rules_text` in the engine use it. |
 | State and actions | [engine](../skills/openhq/scripts/hq_core.py) via the thin launcher. Look for `collect`, `locked_state`, `cmd_start`, `cmd_task` and `cmd_hook_rules_start`. |
 | External readers | [archive reader](../skills/openhq/scripts/hq_records.py), [retro](../skills/openhq-retro/), [rebuild](../templates/hindsight/rebuild.py) |
 | Host integration | [adapter guide](adapters.md), [fixture](../skills/openhq/tests/fixtures/sample-orca.json), [fake CLI](../skills/openhq/tests/fake_orca.py) |

@@ -1,4 +1,4 @@
-# Project lead (kit v0.5.0; needs Orca 1.4.251+; one per repo, started by OpenHQ when this project has work)
+# Project lead (kit v0.6.0; needs Orca 1.4.251+; one per repo, started by OpenHQ when this project has work)
 
 Installed by the OpenHQ to `~/.claude/openhq/project-lead.md`; edit it freely (your copy is never overwritten).
 

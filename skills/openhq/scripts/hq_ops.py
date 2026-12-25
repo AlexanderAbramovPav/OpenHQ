@@ -1,4 +1,5 @@
 """Local queue, pause, measurement and cost records. The engine owns state locking."""
+import datetime
 import json
 import re
 import time
@@ -8,6 +9,69 @@ from pathlib import Path
 from plan_queue import plan
 
 DAY = 86_400_000
+
+
+# Where a login's five-hour window goes at its present pace. The horizon keeps early bursts out: in the first half hour
+# of a window nearly every pace points past 100 %, and most of those windows never get there.
+WALL_HORIZON_MIN = 120   # warn when the limit is at most this far away
+WALL_START_PCT = 90      # a new agent belongs elsewhere when the login would stand here at its reset
+BURN_WINDOW_MIN = 30     # the pace is measured over about this long
+BURN_MIN_SPAN_MIN = 10   # two readings closer than this say nothing about the pace
+READINGS_KEEP_MIN = 90
+
+
+def reset_ms(value):
+    """A `resets_at` (epoch seconds or ISO text) in ms, else None."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return int(value * 1000)
+    try:
+        return int(datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def note_reading(state, login, sample, now):
+    """Keep one five-hour reading per login every two minutes: [ms, percent used, reset ms]."""
+    if not sample or not isinstance(sample.get("five"), (int, float)):
+        return False
+    rows = state.setdefault("usage_readings", {}).setdefault(login, [])
+    at = int(sample["sample"] / 1_000_000)
+    if rows and at - rows[-1][0] < 120_000:
+        return False
+    rows.append([at, float(sample["five"]), reset_ms(sample.get("five_reset"))])
+    rows[:] = [r for r in rows if now - r[0] <= READINGS_KEEP_MIN * 60_000]
+    return True
+
+
+def wall(rows, now):
+    """{"used", "pace" (% per hour), "at_reset" (% then), "wall_min" (minutes to 100 %), "reset_min"} of a login, or
+    None while the pace is unknown: too few or old readings, no reset time, a window that just began."""
+    if len(rows or []) < 2:
+        return None
+    at, used, reset = rows[-1]
+    if not reset or reset <= now or now - at > BURN_WINDOW_MIN * 60_000:
+        return None
+    same = [r for r in rows[:-1] if r[2] and abs(r[2] - reset) <= 300_000 and r[1] <= used
+            and BURN_MIN_SPAN_MIN * 60_000 <= at - r[0] <= 2 * BURN_WINDOW_MIN * 60_000]
+    if not same:
+        return None
+    first = min(same, key=lambda r: abs(at - r[0] - BURN_WINDOW_MIN * 60_000))
+    pace = (used - first[1]) / ((at - first[0]) / 60_000)  # % per minute
+    gone, left = (now - at) / 60_000, (reset - now) / 60_000
+    here = min(100.0, used + pace * gone)
+    return {"used": round(here), "pace": round(pace * 60, 1), "at_reset": round(here + pace * left),
+            "wall_min": round((100 - here) / pace) if pace > 0 else None, "reset_min": round(left), "reset": reset}
+
+
+def wall_near(w):
+    """The login fills up before its reset, and soon."""
+    return bool(w and w["wall_min"] is not None and w["wall_min"] < w["reset_min"] and w["wall_min"] <= WALL_HORIZON_MIN)
+
+
+def wall_text(login, w):
+    return (f"login {login}: {w['used']}% of the five-hour limit used, {w['pace']:g}% per hour; "
+            + (f"full in about {w['wall_min']} min, reset in {w['reset_min']} min" if wall_near(w)
+               else f"about {w['at_reset']}% at the reset in {w['reset_min']} min"))
 
 
 def paused(state, now):

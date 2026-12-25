@@ -7,7 +7,7 @@ HQ's memory is plain files on your Mac. A lost disk loses everything HQ has lear
 | Path | What is in it | Without it |
 |---|---|---|
 | `~/.local/state/openhq/` | `state.json` (decisions, tasks, follow-ups, holds), the timeline, retros, reports, briefs | HQ starts from zero |
-| the HQ home (`~/openhq`, or what `~/.config/openhq/home` says) | `policy.toml`, `runbooks.md`, `CLAUDE.md`, `.claude/settings.json` | you answer the wizard again and lose your runbooks |
+| the HQ home (`~/openhq`, or what `~/.config/openhq/home` says) | `policy.toml`, `rules.own.toml`, `runbooks.md`, `CLAUDE.md`, `.claude/settings.json` | you answer the wizard again and lose your runbooks |
 | `~/.config/openhq/` | the install manifest, the wizard answers, retro domains, the chosen Python | `--uninstall` can no longer revert the wizard's edits |
 | `~/.claude/openhq/` | your copy of the project-lead brief, the deny lists | your brief edits |
 | `~/.claude/projects/*/memory/` (and the same under your Orca profile, when `CLAUDE_CONFIG_DIR` is set) | each project's memory files | what agents learned per project |

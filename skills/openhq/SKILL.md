@@ -133,5 +133,6 @@ The HQ home's Stop hook (`hq.py hook-stop`, `asyncRewake`) parks one watcher bet
 - **Journal and memory.** Read `rules --active --full`. Change before adding. Use `hq.py note --rule --quote "…" --rule-home "…" --text "…"` with `--repo` when scoped. Replace with `--supersedes R1` or retire via a plain superseding note. After compaction trust the active journal over the summary. See `references/memory.md`.
 - **Holds.** A standing state on a PR or task (paused, don't ping) → `hq.py hold set` that turn. Before any claim about a ref: `hq.py dossier <ref>`.
 - **Add a project.** `references/projects.md`: a `[repo.<name>]` table in policy.toml, then optionally a project lead.
+- **Rules on or off** (a pack, a project, one rule): `references/rules.md`; `hq.py rules --project <name>` shows the result.
 
 **Test or demo.** `OPENHQ_DRY_RUN=1`: `send`, `start`, `mirror` only report; state goes to `dry-run/` (or `$OPENHQ_STATE`).

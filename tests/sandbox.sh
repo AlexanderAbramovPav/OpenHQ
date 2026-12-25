@@ -56,7 +56,7 @@ for f in .claude/skills/openhq/scripts/hq.py .claude/skills/openhq-retro/SKILL.m
          .claude/hooks/hq-send-guard.sh .claude/hooks/git-guard.sh .claude/openhq/backup/hq-backup.sh \
          .claude/openhq/watchdog/openhq.watchdog.plist .claude/skills/openhq-retro/scripts/lost.py \
          .claude/openhq/root-cause-first.md .claude/openhq/brief-review.md openhq/knowledge/index.md openhq/openhq \
-         openhq/CLAUDE.md openhq/.claude/settings.json openhq/policy.toml openhq/.git; do
+         openhq/CLAUDE.md openhq/.claude/settings.json openhq/policy.toml openhq/rules.own.toml .claude/skills/openhq/rules.toml openhq/.git; do
   [ -e "$SB/$f" ] || fail "missing $f"
 done
 grep -q '"Stop"' "$SB/openhq/.claude/settings.json" || fail "no Stop hook in the home settings"
@@ -67,7 +67,7 @@ grep -q 'hq_pipe_guard.py' "$SB/openhq/.claude/settings.json" || fail "no pipe g
 printf '{"cwd":"%s","tool_input":{"command":"python3 hq.py ack | tail"}}' "$SB/openhq" \
   | CLAUDE_PROJECT_DIR= python3 "$SB/.claude/skills/openhq/scripts/hq_pipe_guard.py" \
   | grep -q '"deny"' || fail "pipe guard did not deny in the HQ home"
-for h in hook-precompact hook-postcompact hook-rules-start; do
+for h in hook-precompact hook-postcompact hook-rules-start hook-pack-rules; do
   grep -q "$h" "$SB/openhq/.claude/settings.json" || fail "no $h in the home settings"
   [ ! -e "$SB/.claude/settings.json" ] || ! grep -q "$h" "$SB/.claude/settings.json" || fail "global $h hook"
 done
@@ -165,7 +165,19 @@ echo "recall: deja block from the stub"
 [ -d "$SB/.local/state/openhq/dry-run" ] && echo "dry-run state: ~/.local/state/openhq/dry-run"
 unset OPENHQ_DRY_RUN
 
-step "4b. domain pin in the isolated install"
+step "4b. rule packs: a notes project gets no code rule, a safety rule stays on"
+cp "$SB/openhq/policy.toml" "$SB/before-rules"
+printf '\n[repo.journal]\nkind = "notes"\nrules_off = ["secrets"]\n' >> "$SB/openhq/policy.toml"
+(cd "$SB/openhq" && ./openhq rules --project journal) > "$SB/rules.txt" || fail "rules --project"
+grep -q '^\[off\] tests ' "$SB/rules.txt" || fail "the notes project still gets the test rule"
+grep -q '^\[on\]  secrets ' "$SB/rules.txt" || fail "a safety rule went off"
+grep -q 'secrets is a safety rule and stays on' "$SB/rules.txt" || fail "the refused switch was not said"
+(cd "$SB/openhq" && ./openhq rules --hq) | grep -q '^\[on\]  ci-evidence ' || fail "the HQ session lost the code pack"
+head -3 "$SB/rules.txt"
+mv "$SB/before-rules" "$SB/openhq/policy.toml"
+rm -f "$SB/rules.txt"
+
+step "4c. domain pin in the isolated install"
 cp "$SB/openhq/policy.toml" "$SB/before-pin"
 printf 'work\n' > "$SB/.config/openhq/domain"
 printf '[repo.openhq]\ndomain = "work"\n' >> "$SB/openhq/policy.toml"

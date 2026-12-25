@@ -5422,7 +5422,7 @@ class SkillDocGuard(unittest.TestCase):
     def test_priority_and_label_cover_the_same_kinds(self):
         self.assertEqual(set(hq.PRIORITY), set(hq.LABEL))
 
-    ROUTING_MD_ONLY = {"schedule_result", "rule_verdict_due", "usage_limit", "task_paused", "schedule_paused",
+    ROUTING_MD_ONLY = {"schedule_result", "rule_verdict_due", "usage_limit", "login_wall", "task_paused", "schedule_paused",
                        "open_threads", "unhandled", "start_failed", "landed_off_branch",
                        "peer_silent", "result_undelivered", "model_mismatch", "orca_restart_orphans",
                        "task_stalled"}  # SKILL.md has a byte budget; these kinds have their rows in routing.md
@@ -10002,7 +10002,7 @@ class PipeGuard(unittest.TestCase):
     # every hq.py subcommand that is not in WRITE, with why: it changes no state HQ must read back, or a hook runs it
     FREE = {"snapshot", "peek", "pulse", "asks", "dossier", "memory-lint", "runbook", "relay", "rule-changes", "recall",
             "rules", "watchdog", "hook-result-gate", "hook-stop", "hook-prompt", "hook-precompact", "hook-postcompact",
-            "hook-rules-start", "watch", "schedule-run", "monitor", "idle-prs", "stats", "suggest-rules", "log",
+            "hook-rules-start", "hook-pack-rules", "rule-on", "watch", "schedule-run", "monitor", "idle-prs", "stats", "suggest-rules", "log",
             "task-recall", "hook-task-precompact", "show"}
 
     def test_write_table_covers_every_subcommand(self):

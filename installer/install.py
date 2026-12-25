@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SKIP = {"__pycache__", ".ruff_cache", ".pytest_cache", ".mypy_cache", ".DS_Store", "tests"}  # tests and their fixtures stay in the kit checkout
 
 
@@ -82,6 +82,8 @@ def plan(kit: Path, home: Path) -> list[tuple[Path, Path, str]]:
     out += [(p, claude / "openhq" / "hindsight" / p.relative_to(hs), "kit") for p in walk(hs)]
     bk = kit / "templates" / "backup"  # optional backup job: inert until you schedule it (docs/backup.md)
     out += [(p, claude / "openhq" / "backup" / p.relative_to(bk), "kit") for p in walk(bk)]
+    sw = kit / "templates" / "server-watch"  # optional server alarms: you copy it to a server (docs/server-alarms.md)
+    out += [(p, claude / "openhq" / "server-watch" / p.relative_to(sw), "kit") for p in walk(sw)]
     wd = kit / "templates" / "watchdog"  # optional watchdog LaunchAgent: inert until you load it (watching.md)
     out += [(p, claude / "openhq" / "watchdog" / p.relative_to(wd), "kit") for p in walk(wd)]
     out += [(p, claude / "hooks" / p.name, "kit") for p in walk(kit / "hooks")]

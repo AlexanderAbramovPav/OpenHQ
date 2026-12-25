@@ -1,0 +1,22 @@
+# Your own rules. An OpenHQ update never changes this file. Remove the # signs to use an example.
+# `hq.py rules --hq` and `hq.py rules --project <name>` show each one as `own.<id>`.
+#
+#   id       = small letters, digits and dashes
+#   text     = one plain command
+#   why      = the reason (optional, never sent to agents)
+#   for      = "hq", "worker" (agents HQ starts) or "both" (default)
+#   projects = ["web-app"]   only these projects (default: all, and the HQ session)
+#   pack     = "code"        follow the switch of a kit pack (default: always on)
+#
+# Switch one off for a project in policy.toml: rules_off = ["own.metric-units"].
+
+# [[rule]]
+# id = "metric-units"
+# text = "Use metric units in everything you write."
+# why = "Our readers are in Europe."
+
+# [[rule]]
+# id = "changelog"
+# text = "Add a line to CHANGELOG.md with every change a user can see."
+# for = "worker"
+# projects = ["web-app"]

@@ -45,6 +45,13 @@ autonomy = "approve"
 # truth = "you/web-app"                # GitHub repo a project lead's `shipped` claims are checked against
 # qa = "browser"                       # a UI repo: ship agents check every UI change in the host's browser and
 #                                      # attach fresh screenshots before they report done
+# review_path = "Under 5 files: read your own diff once. More, or logins and payments: run a full code review."
+#                                      # how a merge_own agent reviews before it merges
+# kind = "code"                        # picks the rule packs: code (all) | research | design | notes | personal
+#                                      # notes and personal get core and communication only: no tests, no PR
+# packs = ["core", "code"]             # or name the packs yourself; this beats kind
+# rules_off = ["fresh-eyes"]           # single rules off for this project
+# rules_on = ["sources"]               # single rules on although their pack is off
 
 # [repo.web-app.process]
 # merger = "project lead"
@@ -174,14 +181,22 @@ enabled = false
 # hosts = ["app.example.com"]    # TLS certificates that must not expire
 # domains = ["example.com"]      # domain registrations that must not expire
 # usage_file = "~/.claude/usage.json"   # a JSON your status line writes with the weekly limit % (a fact, not a gate)
+#                                # with its five_hour block HQ also warns before that limit stops your agents
+# login_files = { second = "~/.claude-second/usage.json" }   # the same file of each further login
 
 [queue]
 # routes_file = "~/openhq/routes.toml"  # copy templates/queue.example.toml and supply local usage readings
 age_days = 14
 grace_days = 7
 
+# Rule packs: core, communication, code, design, research, limits, ops. Without a key below every pack is on.
+# See what applies and why: `hq.py rules --hq`, `hq.py rules --project web-app`. All switches: references/rules.md.
+# Your own rules go into rules.own.toml next to this file; an update never touches it.
 [rules]
 measure_days = 7
+# packs_off = ["ops"]             # packs off for the whole HQ
+# off = ["measured-estimates"]    # single rules off, by id (safety rules stay on, and HQ says so)
+# on = ["way-back"]               # single rules on although their pack is off
 
 [schedules.knowledge-refresh]
 enabled = true

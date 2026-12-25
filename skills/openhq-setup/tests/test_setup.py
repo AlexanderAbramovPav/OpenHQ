@@ -198,6 +198,37 @@ class Apply(ApplyBase):
             setup.add_project(SimpleNS(path=str(self.tmp), name=None, autonomy="approve", merge_own=False,
                                        no_register=True, dry_run=True))  # not a git repo
 
+    def test_kind_and_switches_are_written_and_a_locked_rule_is_said(self):
+        ans = {"rules": {"packs_off": ["ops"]}, "projects": [
+            {"name": "diary", "path": str(self.repo), "kind": "notes", "rules_off": ["secrets", "answer-first"]}]}
+        log = setup.apply(ans, dry=False)
+        pol = tomllib.loads((self.home / "policy.toml").read_text())
+        self.assertEqual(pol["repo"]["diary"]["kind"], "notes")
+        self.assertEqual((pol["rules"]["packs_off"], pol["rules"]["measure_days"]), (["ops"], 7))
+        self.assertTrue(any("secrets is a safety rule and stays on" in x for x in log), log)
+        self.assertEqual(setup.show()["rules"]["projects"]["diary"], ["core", "communication"])
+        for bad in ({"kind": "poetry"}, {"packs": ["poems"]}, {"rules_off": "tests"}):
+            with self.assertRaises(SystemExit):
+                setup.apply({"projects": [{"name": "diary", **bad}]}, dry=True)
+
+    def test_add_project_with_a_kind_and_without_one(self):
+        ns = dict(name=None, autonomy="approve", merge_own=False, no_register=True, dry_run=False)
+        setup.add_project(SimpleNS(path=str(self.repo), kind="personal", **ns))
+        other = self.tmp / "api"
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        setup.add_project(SimpleNS(path=str(other), kind=None, **ns))
+        repos = tomllib.loads((self.home / "policy.toml").read_text())["repo"]
+        self.assertEqual((repos["web"]["kind"], "kind" in repos["api"]), ("personal", False))
+
+    def test_propose_looks_at_the_files(self):
+        (self.repo / "package.json").write_text("{}")
+        notes = self.tmp / "journal"
+        (notes / "2030").mkdir(parents=True)
+        (notes / "2030" / "may.md").write_text("x")
+        got = {r["name"]: r for r in setup.propose([str(self.repo), str(notes)])}
+        self.assertEqual((got["web"]["kind"], got["journal"]["kind"]), ("code", "notes"))
+        self.assertEqual(got["journal"]["packs"], ["core", "communication"])
+
     def test_cli_apply_dry_run_prints_and_writes_nothing(self):
         f = self.tmp / "answers.toml"
         f.write_text('[owner]\nlanguage = "en"\n')
